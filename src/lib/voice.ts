@@ -32,11 +32,17 @@ export interface VoiceRuntimeStatus {
 
 let activeSpeechToken = 0;
 let activePauseTimer: number | null = null;
+let activeChunkWatchdog: number | null = null;
 let activeAudio: HTMLAudioElement | null = null;
+let sharedAudioElement: HTMLAudioElement | null = null;
 let activeObjectUrl: string | null = null;
 let activeAbortController: AbortController | null = null;
 let elevenLabsFailedThisSession = false;
 let cachedVoices: SpeechSynthesisVoice[] = [];
+
+// Minimal silent WAV (1 sample) to unlock HTMLAudioElement inside a user click gesture
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
 const PREFERRED_FEMALE_VOICE_PATTERNS: RegExp[] = [
   /google uk english female/i,
@@ -67,6 +73,42 @@ export function getVoiceRuntimeStatus(): VoiceRuntimeStatus {
     model: VOICE_PROVIDER === 'elevenlabs' ? ELEVENLABS_MODEL : 'speechSynthesis',
     fallbackActive: elevenLabsFailedThisSession,
   };
+}
+
+/**
+ * Unlocks audio playback synchronously inside a user gesture (e.g., clicking Call).
+ * Helps prevent autoplay blocking when ElevenLabs audio finishes fetching asynchronously.
+ */
+export function primeAudio(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!sharedAudioElement) {
+      sharedAudioElement = new Audio();
+      sharedAudioElement.preload = 'auto';
+    }
+    sharedAudioElement.src = SILENT_WAV_DATA_URI;
+    const p = sharedAudioElement.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        if (sharedAudioElement && sharedAudioElement.src === SILENT_WAV_DATA_URI) {
+          sharedAudioElement.pause();
+          sharedAudioElement.currentTime = 0;
+        }
+      }).catch(() => {
+        // Ignore if browser rejects silent unlock; speechSynthesis fallback remains available
+      });
+    }
+  } catch {
+    // ignore
+  }
+
+  if ('speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.resume();
+    } catch {
+      // ignore
+    }
+  }
 }
 
 function loadVoices(): SpeechSynthesisVoice[] {
@@ -133,6 +175,13 @@ function splitIntoNaturalSentences(text: string): string[] {
 const ROMAN_URDU_HINT =
   /\b(assalam|aap|apka|naam|kya|hai|hain|kar|karni|karna|chahte|chahenge|bohat|shukriya|khali|din|kal|parso|aaj|meharbani|barah|baje|nahi|theek|masla|kitni|kab|kahan|khulta)\b/i;
 
+function clearChunkWatchdog(): void {
+  if (activeChunkWatchdog !== null) {
+    window.clearTimeout(activeChunkWatchdog);
+    activeChunkWatchdog = null;
+  }
+}
+
 function cleanupAudioElement(): void {
   if (activeAudio) {
     try {
@@ -140,7 +189,9 @@ function cleanupAudioElement(): void {
       activeAudio.onerror = null;
       activeAudio.onplay = null;
       activeAudio.pause();
-      activeAudio.src = '';
+      if (activeAudio !== sharedAudioElement) {
+        activeAudio.src = '';
+      }
     } catch {
       // ignore
     }
@@ -158,6 +209,7 @@ function cleanupAudioElement(): void {
 
 export function stopSpeaking(): void {
   activeSpeechToken += 1;
+  clearChunkWatchdog();
   if (activePauseTimer !== null) {
     window.clearTimeout(activePauseTimer);
     activePauseTimer = null;
@@ -200,11 +252,23 @@ function speakWithBrowserFromIndex(
     return;
   }
 
+  try {
+    window.speechSynthesis.resume();
+  } catch {
+    // ignore
+  }
+
   const voice = selectBestFemaleEnglishVoice();
   let index = startIndex;
   let started = alreadyStarted;
 
+  if (!started) {
+    started = true;
+    onStart?.();
+  }
+
   const speakNext = () => {
+    clearChunkWatchdog();
     if (token !== activeSpeechToken) return;
     if (index >= sentences.length) {
       onEnd?.();
@@ -213,6 +277,18 @@ function speakWithBrowserFromIndex(
 
     const chunk = sentences[index];
     index += 1;
+    let chunkSettled = false;
+
+    const advance = () => {
+      if (chunkSettled || token !== activeSpeechToken) return;
+      chunkSettled = true;
+      clearChunkWatchdog();
+      if (index >= sentences.length) {
+        onEnd?.();
+      } else {
+        activePauseTimer = window.setTimeout(speakNext, 140);
+      }
+    };
 
     try {
       const utterance = new SpeechSynthesisUtterance(chunk);
@@ -236,24 +312,30 @@ function speakWithBrowserFromIndex(
       };
 
       utterance.onend = () => {
-        if (token !== activeSpeechToken) return;
-        if (index >= sentences.length) {
-          onEnd?.();
-        } else {
-          activePauseTimer = window.setTimeout(speakNext, 160);
-        }
+        advance();
       };
 
-      utterance.onerror = () => {
+      utterance.onerror = (evt) => {
         if (token !== activeSpeechToken) return;
+        console.warn('[voice] Browser speechSynthesis error:', evt.error);
         onError?.();
-        onEnd?.();
+        advance();
       };
+
+      // Watchdog prevents silent/headless speechSynthesis stalls from freezing the call UI
+      const maxDurationMs = Math.max(4500, chunk.length * 95 + 2500);
+      activeChunkWatchdog = window.setTimeout(() => {
+        if (token === activeSpeechToken && !chunkSettled) {
+          console.warn('[voice] Browser speechSynthesis chunk timed out; advancing.');
+          advance();
+        }
+      }, maxDurationMs);
 
       window.speechSynthesis.speak(utterance);
-    } catch {
+    } catch (err) {
+      console.warn('[voice] Browser speechSynthesis exception:', err);
       onError?.();
-      onEnd?.();
+      advance();
     }
   };
 
@@ -263,6 +345,7 @@ function speakWithBrowserFromIndex(
 async function speakWithElevenLabs(
   sentences: string[],
   token: number,
+  alreadyStarted: boolean,
   languageMode: CallLanguageMode,
   onStart?: () => void,
   onEnd?: () => void,
@@ -271,7 +354,12 @@ async function speakWithElevenLabs(
   const endpoint = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(
     ELEVENLABS_VOICE_ID
   )}/stream`;
-  let started = false;
+  let started = alreadyStarted;
+
+  if (!started) {
+    started = true;
+    onStart?.();
+  }
 
   for (let i = 0; i < sentences.length; i++) {
     if (token !== activeSpeechToken) return;
@@ -286,6 +374,7 @@ async function speakWithElevenLabs(
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          Accept: 'audio/mpeg',
           'xi-api-key': VOICE_API_KEY,
         },
         body: JSON.stringify({
@@ -303,6 +392,11 @@ async function speakWithElevenLabs(
       activeAbortController = null;
 
       if (!response.ok) {
+        const errorBody = await response.text().catch(() => '');
+        console.warn(
+          `[voice] ElevenLabs TTS failed: HTTP ${response.status} ${response.statusText}`,
+          errorBody.slice(0, 300)
+        );
         // Remember failure for entire session (401/429/credits exhausted/etc.)
         elevenLabsFailedThisSession = true;
         speakWithBrowserFromIndex(
@@ -324,9 +418,13 @@ async function speakWithElevenLabs(
         activeAbortController = null;
       }
       // Intentional barge-in / mute abort
-      if (token !== activeSpeechToken || (err instanceof DOMException && err.name === 'AbortError')) {
+      if (
+        token !== activeSpeechToken ||
+        (err instanceof DOMException && err.name === 'AbortError')
+      ) {
         return;
       }
+      console.warn('[voice] ElevenLabs TTS fetch error:', err);
       elevenLabsFailedThisSession = true;
       speakWithBrowserFromIndex(
         sentences,
@@ -344,16 +442,28 @@ async function speakWithElevenLabs(
     if (token !== activeSpeechToken) return;
 
     const playedOk = await new Promise<boolean>((resolve) => {
+      let resolved = false;
+      const done = (ok: boolean) => {
+        if (resolved) return;
+        resolved = true;
+        clearChunkWatchdog();
+        cleanupAudioElement();
+        resolve(ok);
+      };
+
       try {
         const objectUrl = URL.createObjectURL(blob);
         activeObjectUrl = objectUrl;
-        const audio = new Audio(objectUrl);
+        const audio = sharedAudioElement || new Audio();
+        audio.src = objectUrl;
+        audio.volume = 1;
+        audio.muted = false;
         activeAudio = audio;
 
         audio.onplay = () => {
           if (token !== activeSpeechToken) {
             audio.pause();
-            resolve(false);
+            done(false);
             return;
           }
           if (!started) {
@@ -363,25 +473,32 @@ async function speakWithElevenLabs(
         };
 
         audio.onended = () => {
-          cleanupAudioElement();
-          resolve(true);
+          done(true);
         };
 
-        audio.onerror = () => {
-          cleanupAudioElement();
-          resolve(false);
+        audio.onerror = (evt) => {
+          console.warn('[voice] ElevenLabs audio element error:', evt);
+          done(false);
         };
+
+        // Guard against stalled audio playback events
+        activeChunkWatchdog = window.setTimeout(() => {
+          if (token === activeSpeechToken && !resolved) {
+            console.warn('[voice] ElevenLabs audio playback timed out; falling back.');
+            done(false);
+          }
+        }, Math.max(12000, chunk.length * 140));
 
         const playPromise = audio.play();
         if (playPromise && typeof playPromise.catch === 'function') {
-          playPromise.catch(() => {
-            cleanupAudioElement();
-            resolve(false);
+          playPromise.catch((err) => {
+            console.warn('[voice] ElevenLabs audio.play() rejected:', err);
+            done(false);
           });
         }
-      } catch {
-        cleanupAudioElement();
-        resolve(false);
+      } catch (err) {
+        console.warn('[voice] ElevenLabs audio setup failed:', err);
+        done(false);
       }
     });
 
@@ -439,14 +556,21 @@ export function speak(options: SpeakOptions): void {
     return;
   }
 
+  let finished = false;
+  const finishOnce = () => {
+    if (finished || token !== activeSpeechToken) return;
+    finished = true;
+    onEnd?.();
+  };
+
   if (
     VOICE_PROVIDER === 'elevenlabs' &&
     VOICE_API_KEY.trim() !== '' &&
     !elevenLabsFailedThisSession
   ) {
-    void speakWithElevenLabs(sentences, token, languageMode, onStart, onEnd, onError);
+    void speakWithElevenLabs(sentences, token, false, languageMode, onStart, finishOnce, onError);
     return;
   }
 
-  speakWithBrowserFromIndex(sentences, 0, token, false, languageMode, onStart, onEnd, onError);
+  speakWithBrowserFromIndex(sentences, 0, token, false, languageMode, onStart, finishOnce, onError);
 }

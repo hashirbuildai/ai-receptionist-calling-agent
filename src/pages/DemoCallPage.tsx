@@ -19,7 +19,7 @@ import { BUSINESS_INFO } from '../config';
 import { Waveform } from '../components/Waveform';
 import { formatReadableDate, getOffsetDateISO } from '../data/seed';
 import { ADVANCE_AMOUNT_PKR, formatPkr, getServiceTotalPkr } from '../lib/jazzcash';
-import { speak, stopSpeaking } from '../lib/voice';
+import { primeAudio, speak, stopSpeaking } from '../lib/voice';
 import type { CrmStore } from '../store/crmStore';
 import type {
   Appointment,
@@ -326,6 +326,8 @@ export function DemoCallPage({
   const [seconds, setSeconds] = useState(0);
   const [isAiSpeaking, setIsAiSpeaking] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [micUnavailable, setMicUnavailable] = useState(false);
+  const [micStartTimedOut, setMicStartTimedOut] = useState(false);
   const [interimText, setInterimText] = useState('');
   const [lastAiText, setLastAiText] = useState('');
   const [textInput, setTextInput] = useState('');
@@ -350,11 +352,14 @@ export function DemoCallPage({
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const shouldKeepListeningRef = useRef(false);
   const restartTimerRef = useRef<number | null>(null);
+  const micWatchdogRef = useRef<number | null>(null);
   const silenceTimerRef = useRef<number | null>(null);
   const silencePromptedForStepRef = useRef<string>('');
+  const greetingInProgressRef = useRef(false);
   const modeRef = useRef<ActiveMode>('choice');
   const micMutedRef = useRef(false);
   const isAiSpeakingRef = useRef(false);
+  const isListeningRef = useRef(false);
   const handleReplyRef = useRef<(raw: string) => Promise<void>>(async () => {});
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -369,6 +374,9 @@ export function DemoCallPage({
   useEffect(() => {
     isAiSpeakingRef.current = isAiSpeaking;
   }, [isAiSpeaking]);
+  useEffect(() => {
+    isListeningRef.current = isListening;
+  }, [isListening]);
 
   useEffect(() => {
     if (preselectedService && mode === 'choice') {
@@ -403,8 +411,16 @@ export function DemoCallPage({
     }
   }, []);
 
+  const clearMicWatchdog = useCallback(() => {
+    if (micWatchdogRef.current !== null) {
+      window.clearTimeout(micWatchdogRef.current);
+      micWatchdogRef.current = null;
+    }
+  }, []);
+
   const stopRecognitionHard = useCallback(() => {
     shouldKeepListeningRef.current = false;
+    clearMicWatchdog();
     if (restartTimerRef.current !== null) {
       window.clearTimeout(restartTimerRef.current);
       restartTimerRef.current = null;
@@ -421,95 +437,177 @@ export function DemoCallPage({
       recognitionRef.current = null;
     }
     setIsListening(false);
+    isListeningRef.current = false;
     setInterimText('');
-  }, []);
+  }, [clearMicWatchdog]);
 
-  const startContinuousRecognition = useCallback(() => {
-    const SpeechRec = detectSpeechRecognition();
-    if (!SpeechRec) return;
-    if (modeRef.current !== 'call' || micMutedRef.current || isAiSpeakingRef.current) {
-      return;
-    }
-
-    shouldKeepListeningRef.current = true;
-
-    // Avoid duplicate instances
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.onend = null;
-        recognitionRef.current.abort();
-      } catch {
-        // ignore
+  const startContinuousRecognition = useCallback(
+    (opts?: { allowDuringAi?: boolean }) => {
+      const allowDuringAi = Boolean(opts?.allowDuringAi);
+      const SpeechRec = detectSpeechRecognition();
+      if (!SpeechRec) {
+        clearMicWatchdog();
+        setMicUnavailable(true);
+        setMicStartTimedOut(true);
+        return;
       }
-      recognitionRef.current = null;
-    }
+      if (modeRef.current !== 'call' || micMutedRef.current) {
+        return;
+      }
+      if (!allowDuringAi && isAiSpeakingRef.current) {
+        return;
+      }
 
-    try {
-      const rec = new SpeechRec();
-      rec.lang = languageMode === 'roman_urdu' ? 'en-PK' : 'en-US';
-      rec.continuous = true;
-      rec.interimResults = true;
-      rec.maxAlternatives = 1;
+      shouldKeepListeningRef.current = true;
 
-      rec.onstart = () => {
-        setIsListening(true);
-      };
-
-      rec.onresult = (event) => {
-        // Barge-in: cancel AI voice immediately if user starts speaking
-        if (isAiSpeakingRef.current) {
-          stopSpeaking();
-          setIsAiSpeaking(false);
+      // Guarantee 'Starting mic…' never lasts more than 3 seconds
+      clearMicWatchdog();
+      micWatchdogRef.current = window.setTimeout(() => {
+        if (modeRef.current === 'call' && !micMutedRef.current && !isListeningRef.current) {
+          setMicStartTimedOut(true);
+          setMicUnavailable(true);
         }
-        clearSilenceTimer();
+      }, 3000);
 
-        let finalText = '';
-        let interim = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const result = event.results[i];
-          const phrase = result?.[0]?.transcript || '';
-          if (result?.isFinal) {
-            finalText += ` ${phrase}`;
-          } else {
-            interim += ` ${phrase}`;
-          }
+      // Avoid duplicate instances
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.onend = null;
+          recognitionRef.current.abort();
+        } catch {
+          // ignore
         }
-
-        setInterimText(interim.trim());
-
-        const cleanedFinal = finalText.trim();
-        if (cleanedFinal) {
-          setInterimText('');
-          void handleReplyRef.current(cleanedFinal);
-        }
-      };
-
-      rec.onerror = (evt) => {
-        // Never die on 'no-speech' or 'aborted' — simply let auto-restart recover
-        if (evt.error === 'not-allowed' || evt.error === 'service-not-allowed') {
-          shouldKeepListeningRef.current = false;
-          setIsListening(false);
-          return;
-        }
-        if (shouldKeepListeningRef.current && !isAiSpeakingRef.current && !micMutedRef.current) {
-          if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
-          restartTimerRef.current = window.setTimeout(() => {
-            if (modeRef.current === 'call' && shouldKeepListeningRef.current && !isAiSpeakingRef.current && !micMutedRef.current) {
-              startContinuousRecognition();
-            }
-          }, 300);
-        }
-      };
-
-      rec.onend = () => {
-        setIsListening(false);
         recognitionRef.current = null;
-        if (
-          modeRef.current === 'call' &&
-          shouldKeepListeningRef.current &&
-          !isAiSpeakingRef.current &&
-          !micMutedRef.current
-        ) {
+      }
+
+      try {
+        const rec = new SpeechRec();
+        rec.lang = languageMode === 'roman_urdu' ? 'en-PK' : 'en-US';
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.maxAlternatives = 1;
+
+        rec.onstart = () => {
+          clearMicWatchdog();
+          setIsListening(true);
+          isListeningRef.current = true;
+          setMicUnavailable(false);
+          setMicStartTimedOut(false);
+        };
+
+        rec.onresult = (event) => {
+          // Ignore echo during the initial AI greeting so greeting always finishes audibly
+          if (greetingInProgressRef.current) {
+            return;
+          }
+
+          // Barge-in: cancel AI voice immediately if user starts speaking
+          if (isAiSpeakingRef.current) {
+            stopSpeaking();
+            setIsAiSpeaking(false);
+            isAiSpeakingRef.current = false;
+          }
+          clearSilenceTimer();
+
+          let finalText = '';
+          let interim = '';
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const result = event.results[i];
+            const phrase = result?.[0]?.transcript || '';
+            if (result?.isFinal) {
+              finalText += ` ${phrase}`;
+            } else {
+              interim += ` ${phrase}`;
+            }
+          }
+
+          setInterimText(interim.trim());
+
+          const cleanedFinal = finalText.trim();
+          if (cleanedFinal) {
+            setInterimText('');
+            void handleReplyRef.current(cleanedFinal);
+          }
+        };
+
+        rec.onerror = (evt) => {
+          if (evt.error === 'not-allowed' || evt.error === 'service-not-allowed' || evt.error === 'audio-capture') {
+            clearMicWatchdog();
+            setIsListening(false);
+            isListeningRef.current = false;
+            setMicUnavailable(true);
+            setMicStartTimedOut(true);
+            // Keep gentle periodic auto-retry in case user enables mic permission
+            if (shouldKeepListeningRef.current && !micMutedRef.current) {
+              if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
+              restartTimerRef.current = window.setTimeout(() => {
+                if (
+                  modeRef.current === 'call' &&
+                  shouldKeepListeningRef.current &&
+                  !isAiSpeakingRef.current &&
+                  !micMutedRef.current
+                ) {
+                  startContinuousRecognition();
+                }
+              }, 4500);
+            }
+            return;
+          }
+
+          // Transient error (no-speech, aborted, network, etc.) — fall back cleanly & auto-restart
+          if (evt.error !== 'no-speech' && evt.error !== 'aborted') {
+            setMicUnavailable(true);
+            setMicStartTimedOut(true);
+          }
+          if (shouldKeepListeningRef.current && !micMutedRef.current) {
+            if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
+            restartTimerRef.current = window.setTimeout(() => {
+              if (
+                modeRef.current === 'call' &&
+                shouldKeepListeningRef.current &&
+                !isAiSpeakingRef.current &&
+                !micMutedRef.current
+              ) {
+                startContinuousRecognition();
+              }
+            }, 400);
+          }
+        };
+
+        rec.onend = () => {
+          setIsListening(false);
+          isListeningRef.current = false;
+          recognitionRef.current = null;
+          if (
+            modeRef.current === 'call' &&
+            shouldKeepListeningRef.current &&
+            !isAiSpeakingRef.current &&
+            !micMutedRef.current
+          ) {
+            if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
+            restartTimerRef.current = window.setTimeout(() => {
+              if (
+                modeRef.current === 'call' &&
+                shouldKeepListeningRef.current &&
+                !isAiSpeakingRef.current &&
+                !micMutedRef.current
+              ) {
+                startContinuousRecognition();
+              }
+            }, 300);
+          }
+        };
+
+        recognitionRef.current = rec;
+        rec.start();
+      } catch (err) {
+        console.warn('[mic] SpeechRecognition failed to start:', err);
+        clearMicWatchdog();
+        setIsListening(false);
+        isListeningRef.current = false;
+        setMicUnavailable(true);
+        setMicStartTimedOut(true);
+        if (shouldKeepListeningRef.current && !micMutedRef.current) {
           if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
           restartTimerRef.current = window.setTimeout(() => {
             if (
@@ -520,16 +618,12 @@ export function DemoCallPage({
             ) {
               startContinuousRecognition();
             }
-          }, 250);
+          }, 4000);
         }
-      };
-
-      recognitionRef.current = rec;
-      rec.start();
-    } catch {
-      setIsListening(false);
-    }
-  }, [clearSilenceTimer, languageMode]);
+      }
+    },
+    [clearMicWatchdog, clearSilenceTimer, languageMode]
+  );
 
   const scheduleSilencePrompt = useCallback(
     (currentStep: ConversationStep) => {
@@ -612,7 +706,12 @@ export function DemoCallPage({
   );
 
   const sayAsAi = useCallback(
-    (text: string, nextStepForSilence?: ConversationStep, targetMode?: ActiveMode) => {
+    (
+      text: string,
+      nextStepForSilence?: ConversationStep,
+      targetMode?: ActiveMode,
+      options?: { isGreeting?: boolean }
+    ) => {
       const effectiveMode = targetMode ?? modeRef.current;
       appendMessage('ai', text);
       setLastAiText(text);
@@ -622,34 +721,53 @@ export function DemoCallPage({
         return;
       }
 
-      // Pause recognition while AI speaks to prevent echo
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.onend = null;
-          recognitionRef.current.stop();
-        } catch {
-          // ignore
+      const isGreeting = Boolean(options?.isGreeting);
+      if (isGreeting) {
+        greetingInProgressRef.current = true;
+      } else {
+        // Pause recognition while AI speaks on follow-up turns to prevent echo
+        if (recognitionRef.current) {
+          try {
+            recognitionRef.current.onend = null;
+            recognitionRef.current.stop();
+          } catch {
+            // ignore
+          }
+          recognitionRef.current = null;
         }
-        recognitionRef.current = null;
+        setIsListening(false);
+        isListeningRef.current = false;
       }
-      setIsListening(false);
+
+      setIsAiSpeaking(true);
+      isAiSpeakingRef.current = true;
 
       speak({
         text,
         languageMode,
         muted: !speakerOn,
-        onStart: () => setIsAiSpeaking(true),
+        onStart: () => {
+          setIsAiSpeaking(true);
+          isAiSpeakingRef.current = true;
+        },
         onEnd: () => {
           setIsAiSpeaking(false);
+          isAiSpeakingRef.current = false;
+          if (isGreeting) {
+            greetingInProgressRef.current = false;
+          }
           if (modeRef.current === 'call' && !micMutedRef.current) {
-            startContinuousRecognition();
+            if (!isListeningRef.current) {
+              startContinuousRecognition();
+            }
             if (nextStepForSilence) {
+              // Silence prompt only starts AFTER AI greeting/prompt finishes speaking
               scheduleSilencePrompt(nextStepForSilence);
             }
           }
         },
         onError: () => {
-          setIsAiSpeaking(false);
+          // Keep speaking flag managed by onEnd so fallback speechSynthesis stays uninterrupted
         },
       });
     },
@@ -668,6 +786,7 @@ export function DemoCallPage({
     stopRecognitionHard();
     clearSilenceTimer();
     silencePromptedForStepRef.current = '';
+    greetingInProgressRef.current = false;
 
     setTranscript([]);
     setSeconds(0);
@@ -681,9 +800,17 @@ export function DemoCallPage({
     setSheetResult(null);
     setFollowUpLogged(false);
     setMicMuted(false);
+    micMutedRef.current = false;
+    setMicUnavailable(!micSupported);
+    setMicStartTimedOut(!micSupported);
     setTextInput('');
     setMode(chosenMode);
     modeRef.current = chosenMode;
+
+    if (chosenMode === 'call') {
+      // Unlock audio element synchronously inside the Call button click gesture
+      primeAudio();
+    }
 
     if (preselectedService) {
       setSelectedService(preselectedService);
@@ -693,7 +820,8 @@ export function DemoCallPage({
         languageMode === 'english'
           ? `Hello! I'm Noor. You selected ${preselectedService.name} (${pkr}). Which day would you like to come in? Today, tomorrow, or day after tomorrow?`
           : `Assalam-o-Alaikum! Main Noor hoon. Aap ne ${preselectedService.name} (${pkr}) select kiya hai. Kis din aana chahenge? Today, tomorrow, ya parso?`;
-      sayAsAi(greeting, 'ask_day', chosenMode);
+      // 1) Speak greeting IMMEDIATELY on Call click (never wait for mic/recognition)
+      sayAsAi(greeting, 'ask_day', chosenMode, { isGreeting: true });
     } else {
       setSelectedService(null);
       setStep('ask_service');
@@ -701,7 +829,13 @@ export function DemoCallPage({
         languageMode === 'english'
           ? `Hello! I'm Noor at ${BUSINESS_INFO.name}. Ask about prices or timings, or tell me which service you want to book.`
           : `Assalam-o-Alaikum! Main Noor hoon, ${BUSINESS_INFO.name} se. Price ya timing pooch sakte hain, ya batayein kaun si service book karni hai?`;
-      sayAsAi(greeting, 'ask_service', chosenMode);
+      // 1) Speak greeting IMMEDIATELY on Call click (never wait for mic/recognition)
+      sayAsAi(greeting, 'ask_service', chosenMode, { isGreeting: true });
+    }
+
+    // 2) Start SpeechRecognition in parallel with a 3-second fallback watchdog
+    if (chosenMode === 'call') {
+      startContinuousRecognition({ allowDuringAi: true });
     }
   };
 
@@ -709,13 +843,19 @@ export function DemoCallPage({
     stopSpeaking();
     stopRecognitionHard();
     clearSilenceTimer();
+    greetingInProgressRef.current = false;
+    isAiSpeakingRef.current = false;
+    setIsAiSpeaking(false);
     setMode(targetMode);
     modeRef.current = targetMode;
 
-    if (targetMode === 'call' && !micMutedRef.current) {
-      startContinuousRecognition();
-      if (step !== 'idle' && step !== 'cancelled') {
-        scheduleSilencePrompt(step);
+    if (targetMode === 'call') {
+      primeAudio();
+      if (!micMutedRef.current) {
+        startContinuousRecognition();
+        if (step !== 'idle' && step !== 'cancelled') {
+          scheduleSilencePrompt(step);
+        }
       }
     }
   };
@@ -724,6 +864,9 @@ export function DemoCallPage({
     stopSpeaking();
     stopRecognitionHard();
     clearSilenceTimer();
+    greetingInProgressRef.current = false;
+    isAiSpeakingRef.current = false;
+    setIsAiSpeaking(false);
 
     if (
       bookedAppointment &&
@@ -1114,7 +1257,7 @@ export function DemoCallPage({
     ? 'Mic muted'
     : isAiSpeaking
       ? 'AI speaking…'
-      : isListening
+      : isListening || micStartTimedOut || micUnavailable || !micSupported
         ? 'Listening…'
         : 'Starting mic…';
 
@@ -1370,10 +1513,9 @@ export function DemoCallPage({
             />
           </div>
 
-          {!micSupported && (
+          {(micUnavailable || !micSupported) && !micMuted && (
             <p className="text-xs text-amber-200 max-w-xs mb-3">
-              Voice mic is not available in this browser. Tap <strong>Switch to Chat</strong>{' '}
-              above to type your booking easily.
+              Mic unavailable — tap <strong>Switch to Chat</strong> or allow microphone
             </p>
           )}
 
@@ -1440,7 +1582,12 @@ export function DemoCallPage({
                 setSpeakerOn(next);
                 if (!next) {
                   stopSpeaking();
+                  greetingInProgressRef.current = false;
+                  isAiSpeakingRef.current = false;
                   setIsAiSpeaking(false);
+                  if (modeRef.current === 'call' && !micMutedRef.current && !isListeningRef.current) {
+                    startContinuousRecognition();
+                  }
                 }
               }}
               className={`w-16 h-16 rounded-full flex flex-col items-center justify-center gap-1 border text-[11px] font-medium cursor-pointer ${
