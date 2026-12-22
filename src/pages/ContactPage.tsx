@@ -60,10 +60,10 @@ export function ContactPage({ onSubmitInquiry, onNavigate }: ContactPageProps) {
       <div className="max-w-2xl mb-10">
         <p className="text-sm font-medium text-[#D4AF37] mb-2">Contact</p>
         <h1 className="font-display text-balance text-3xl sm:text-5xl font-semibold text-white mb-3">
-          Get your AI receptionist set up in plain English
+          Get your AI chat desk set up in plain English
         </h1>
         <p className="text-base text-slate-300">
-          Have questions about connecting your phone line, clinic timings, or Google
+          Have questions about connecting your AI chat desk, clinic timings, or Google
           Sheet? Send us a note and our team will reach out.
         </p>
       </div>
@@ -112,14 +112,14 @@ export function ContactPage({ onSubmitInquiry, onNavigate }: ContactPageProps) {
               Want to test it first?
             </h2>
             <p className="text-sm text-slate-400 mb-4">
-              Try a simulated clinic or salon phone call right now in your browser.
+              Try booking an appointment with Noor in our live AI chat desk right now.
             </p>
             <button
               type="button"
               onClick={() => onNavigate('/demo')}
               className="min-h-[48px] w-full rounded-xl border border-teal-500/40 text-teal-300 hover:bg-teal-500/10 font-semibold text-sm transition-colors cursor-pointer"
             >
-              Open Live Call Demo
+              Chat with Noor
             </button>
           </div>
         </div>
@@ -229,7 +229,7 @@ export function ContactPage({ onSubmitInquiry, onNavigate }: ContactPageProps) {
                     rows={4}
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
-                    placeholder="Tell us what services you offer and how many calls you get daily..."
+                    placeholder="Tell us what services you offer and how many bookings you get daily..."
                     className="w-full p-4 rounded-xl bg-[#080C10] border border-white/15 text-white placeholder:text-slate-500 text-base focus:border-teal-400 focus:outline-none resize-y"
                   />
                 </label>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { GOOGLE_SHEET_URL, SHEETS_WEBAPP_URL } from '../config';
 import {
   SEED_APPOINTMENTS,
-  SEED_CALL_LOGS,
+  SEED_CHAT_LOGS,
   SEED_CUSTOMERS,
   SEED_PAYMENTS,
   SEED_SERVICES,
@@ -13,8 +13,8 @@ import { ADVANCE_AMOUNT_PKR, generateTxnId, getServiceTotalPkr } from '../lib/ja
 import type {
   Appointment,
   AppointmentStatus,
-  CallLanguageMode,
-  CallLog,
+  ChatLanguageMode,
+  ChatLog,
   ContactInquiry,
   Customer,
   PaymentMethod,
@@ -29,7 +29,7 @@ const STORAGE_KEYS = {
   services: 'noordesk_services_v1',
   customers: 'noordesk_customers_v1',
   appointments: 'noordesk_appointments_v1',
-  callLogs: 'noordesk_call_logs_v1',
+  chatLogs: 'noordesk_call_logs_v1',
   payments: 'noordesk_payments_v1',
   inquiries: 'noordesk_inquiries_v1',
   sheetSettings: 'noordesk_sheet_settings_v1',
@@ -61,11 +61,17 @@ function readNormalizedServices(): ServiceItem[] {
   return [...withSlugs, ...missingCore];
 }
 
+function normalizeSource(raw: string): Appointment['source'] {
+  if (raw === 'Manual CRM' || raw === 'Google Sheets') return raw;
+  return 'AI Chat';
+}
+
 function readNormalizedAppointments(): Appointment[] {
   const list = readJson<Appointment[]>(STORAGE_KEYS.appointments, SEED_APPOINTMENTS);
   return list.map((apt) => ({
     ...apt,
     status: normalizeStatus(apt.status),
+    source: normalizeSource(apt.source),
   }));
 }
 
@@ -365,7 +371,7 @@ export interface CreateBookingInput {
   service: ServiceItem;
   date: string;
   time: string;
-  languageMode: CallLanguageMode;
+  languageMode: ChatLanguageMode;
   durationSeconds: number;
   transcript: TranscriptMessage[];
   source?: Appointment['source'];
@@ -391,8 +397,8 @@ export function useCrmStore() {
   const [payments, setPayments] = useState<PaymentRecord[]>(() =>
     readJson<PaymentRecord[]>(STORAGE_KEYS.payments, SEED_PAYMENTS)
   );
-  const [callLogs, setCallLogs] = useState<CallLog[]>(() =>
-    readJson<CallLog[]>(STORAGE_KEYS.callLogs, SEED_CALL_LOGS)
+  const [chatLogs, setChatLogs] = useState<ChatLog[]>(() =>
+    readJson<ChatLog[]>(STORAGE_KEYS.chatLogs, SEED_CHAT_LOGS)
   );
   const [inquiries, setInquiries] = useState<ContactInquiry[]>(() =>
     readJson<ContactInquiry[]>(STORAGE_KEYS.inquiries, [])
@@ -411,8 +417,8 @@ export function useCrmStore() {
         setAppointments(readNormalizedAppointments());
       } else if (event.key === STORAGE_KEYS.payments) {
         setPayments(readJson(STORAGE_KEYS.payments, SEED_PAYMENTS));
-      } else if (event.key === STORAGE_KEYS.callLogs) {
-        setCallLogs(readJson(STORAGE_KEYS.callLogs, SEED_CALL_LOGS));
+      } else if (event.key === STORAGE_KEYS.chatLogs) {
+        setChatLogs(readJson(STORAGE_KEYS.chatLogs, SEED_CHAT_LOGS));
       } else if (event.key === STORAGE_KEYS.inquiries) {
         setInquiries(readJson(STORAGE_KEYS.inquiries, []));
       } else if (event.key === STORAGE_KEYS.sheetSettings) {
@@ -443,9 +449,9 @@ export function useCrmStore() {
     writeJson(STORAGE_KEYS.payments, next);
   }, []);
 
-  const persistCallLogs = useCallback((next: CallLog[]) => {
-    setCallLogs(next);
-    writeJson(STORAGE_KEYS.callLogs, next);
+  const persistChatLogs = useCallback((next: ChatLog[]) => {
+    setChatLogs(next);
+    writeJson(STORAGE_KEYS.chatLogs, next);
   }, []);
 
   const persistInquiries = useCallback((next: ContactInquiry[]) => {
@@ -539,7 +545,7 @@ export function useCrmStore() {
     [services]
   );
 
-  const createBookingFromCall = useCallback(
+  const createBookingFromChat = useCallback(
     async (
       input: CreateBookingInput
     ): Promise<{ appointment: Appointment; syncResult: SheetSyncResult }> => {
@@ -579,7 +585,7 @@ export function useCrmStore() {
           phone: input.phone.trim(),
           totalVisits: 1,
           lastVisit: input.date,
-          notes: `Added via ${input.source ?? 'Live Call Demo'}`,
+          notes: `Added via ${input.source ?? 'AI Chat'}`,
           createdAt: nowIso,
         };
         updatedCustomers = [newCustomer, ...currentCustomers];
@@ -598,7 +604,7 @@ export function useCrmStore() {
         durationMins: input.service.durationMins,
         price: input.service.price,
         status,
-        source: input.source ?? 'Live Call Demo',
+        source: input.source ?? 'AI Chat',
         languageMode: input.languageMode,
         sheetSyncStatus: 'not_configured',
         createdAt: nowIso,
@@ -609,7 +615,7 @@ export function useCrmStore() {
         STORAGE_KEYS.payments,
         SEED_PAYMENTS
       );
-      const currentLogs = readJson<CallLog[]>(STORAGE_KEYS.callLogs, SEED_CALL_LOGS);
+      const currentLogs = readJson<ChatLog[]>(STORAGE_KEYS.chatLogs, SEED_CHAT_LOGS);
 
       const syncResult = await postBookingToSheets(
         draftAppointment,
@@ -639,8 +645,8 @@ export function useCrmStore() {
         createdAt: nowIso,
       };
 
-      const callLog: CallLog = {
-        id: `call-${Date.now()}`,
+      const chatLog: ChatLog = {
+        id: `chat-${Date.now()}`,
         bookingId,
         callerName: finalAppointment.customerName,
         callerPhone: finalAppointment.phone,
@@ -660,13 +666,13 @@ export function useCrmStore() {
       persistCustomers(updatedCustomers);
       persistAppointments([finalAppointment, ...currentAppointments]);
       persistPayments([pendingPayment, ...currentPayments]);
-      persistCallLogs([callLog, ...currentLogs]);
+      persistChatLogs([chatLog, ...currentLogs]);
 
       return { appointment: finalAppointment, syncResult };
     },
     [
       persistAppointments,
-      persistCallLogs,
+      persistChatLogs,
       persistCustomers,
       persistPayments,
       sheetSettings.webAppUrl,
@@ -686,7 +692,7 @@ export function useCrmStore() {
         sheetSettings.webAppUrl
       );
 
-      const currentLogs = readJson<CallLog[]>(STORAGE_KEYS.callLogs, SEED_CALL_LOGS);
+      const currentLogs = readJson<ChatLog[]>(STORAGE_KEYS.chatLogs, SEED_CHAT_LOGS);
       const existingIdx = currentLogs.findIndex((l) => l.bookingId === params.bookingId);
       if (existingIdx >= 0) {
         const updatedLogs = currentLogs.map((log, i) =>
@@ -701,18 +707,18 @@ export function useCrmStore() {
               }
             : log
         );
-        persistCallLogs(updatedLogs);
+        persistChatLogs(updatedLogs);
       }
 
       return result;
     },
-    [persistCallLogs, sheetSettings.webAppUrl]
+    [persistChatLogs, sheetSettings.webAppUrl]
   );
 
   const cancelBookingByCustomer = useCallback(
     async (
       bookingId: string,
-      note = 'Cancelled by caller.'
+      note = 'Cancelled by customer.'
     ): Promise<SheetSyncResult> => {
       const currentAppointments = readNormalizedAppointments();
       const result = await postStatusToSheets(
@@ -742,8 +748,8 @@ export function useCrmStore() {
         )
       );
 
-      const currentLogs = readJson<CallLog[]>(STORAGE_KEYS.callLogs, SEED_CALL_LOGS);
-      persistCallLogs(
+      const currentLogs = readJson<ChatLog[]>(STORAGE_KEYS.chatLogs, SEED_CHAT_LOGS);
+      persistChatLogs(
         currentLogs.map((log) =>
           log.bookingId === bookingId
             ? { ...log, outcome: 'Cancelled', reminderNote: note }
@@ -753,7 +759,7 @@ export function useCrmStore() {
 
       return result;
     },
-    [persistAppointments, persistCallLogs, persistPayments, sheetSettings.webAppUrl]
+    [persistAppointments, persistChatLogs, persistPayments, sheetSettings.webAppUrl]
   );
 
   const completePayment = useCallback(
@@ -821,8 +827,8 @@ export function useCrmStore() {
         currentAppointments.map((item) => (item.id === apt.id ? finalAppointment : item))
       );
 
-      const currentLogs = readJson<CallLog[]>(STORAGE_KEYS.callLogs, SEED_CALL_LOGS);
-      persistCallLogs(
+      const currentLogs = readJson<ChatLog[]>(STORAGE_KEYS.chatLogs, SEED_CHAT_LOGS);
+      persistChatLogs(
         currentLogs.map((log) =>
           log.bookingId?.toUpperCase() === apt.bookingId.toUpperCase()
             ? {
@@ -837,23 +843,23 @@ export function useCrmStore() {
 
       return { payment: finalPayment, appointment: finalAppointment, syncResult };
     },
-    [persistAppointments, persistCallLogs, persistPayments, sheetSettings.webAppUrl]
+    [persistAppointments, persistChatLogs, persistPayments, sheetSettings.webAppUrl]
   );
 
-  const recordEndedCall = useCallback(
-    (entry: Omit<CallLog, 'id' | 'createdAt'>) => {
-      const currentLogs = readJson<CallLog[]>(
-        STORAGE_KEYS.callLogs,
-        SEED_CALL_LOGS
+  const recordEndedChat = useCallback(
+    (entry: Omit<ChatLog, 'id' | 'createdAt'>) => {
+      const currentLogs = readJson<ChatLog[]>(
+        STORAGE_KEYS.chatLogs,
+        SEED_CHAT_LOGS
       );
-      const newLog: CallLog = {
+      const newLog: ChatLog = {
         ...entry,
-        id: `call-${Date.now()}`,
+        id: `chat-${Date.now()}`,
         createdAt: new Date().toISOString(),
       };
-      persistCallLogs([newLog, ...currentLogs]);
+      persistChatLogs([newLog, ...currentLogs]);
     },
-    [persistCallLogs]
+    [persistChatLogs]
   );
 
   const updateAppointmentStatus = useCallback(
@@ -961,11 +967,11 @@ export function useCrmStore() {
     persistCustomers(SEED_CUSTOMERS);
     persistAppointments(SEED_APPOINTMENTS);
     persistPayments(SEED_PAYMENTS);
-    persistCallLogs(SEED_CALL_LOGS);
+    persistChatLogs(SEED_CHAT_LOGS);
     persistInquiries([]);
   }, [
     persistAppointments,
-    persistCallLogs,
+    persistChatLogs,
     persistCustomers,
     persistInquiries,
     persistPayments,
@@ -977,7 +983,7 @@ export function useCrmStore() {
     customers,
     appointments,
     payments,
-    callLogs,
+    chatLogs,
     inquiries,
     sheetSettings,
     updateSheetSettings,
@@ -985,11 +991,11 @@ export function useCrmStore() {
     findAppointmentByBookingId,
     upsertExternalAppointment,
     lookupBooking,
-    createBookingFromCall,
+    createBookingFromChat,
     markPendingPaymentFollowUp,
     cancelBookingByCustomer,
     completePayment,
-    recordEndedCall,
+    recordEndedChat,
     updateAppointmentStatus,
     retrySyncAppointment,
     deleteAppointment,

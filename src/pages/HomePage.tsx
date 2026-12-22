@@ -64,13 +64,13 @@ const REVIEWS = [
     name: 'Ayesha Malik',
     service: 'Signature Facial',
     quote:
-      'I booked at 11 PM using the AI receptionist and got a confirmed slot for the next evening. Zero waiting, super clean studio, and my skin looked glowing.',
+      'I booked at 11 PM using the AI chat desk and got a confirmed slot for the next evening. Zero waiting, super clean studio, and my skin looked glowing.',
   },
   {
     name: 'Bilal Siddiqui',
     service: 'Haircut & Hair Spa',
     quote:
-      'Very easy to talk in Roman Urdu and confirm with Rs 500 JazzCash advance. Everything was ready on time when I walked in.',
+      'Very easy to chat in Roman Urdu and confirm with Rs 500 JazzCash advance. Everything was ready on time when I walked in.',
   },
   {
     name: 'Maham Farooq',
@@ -121,8 +121,8 @@ export function HomePage({ services, onNavigate }: HomePageProps) {
             </h1>
             <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-xl mb-8">
               Welcome to {BUSINESS_INFO.name}. Relax with expert stylists and skin
-              specialists, and reserve your slot anytime by calling or chatting with our
-              24/7 AI receptionist in English or Roman Urdu.
+              specialists, and reserve your slot anytime with our 24/7 AI chat desk in
+              English or Roman Urdu.
             </p>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
@@ -162,8 +162,8 @@ export function HomePage({ services, onNavigate }: HomePageProps) {
                   Instant Booking Available
                 </p>
                 <p className="text-sm sm:text-base text-white font-medium">
-                  Call or chat with Noor anytime to check open slots and confirm with Rs
-                  500 advance.
+                  Chat with Noor anytime to check open slots and confirm with Rs 500
+                  advance.
                 </p>
               </div>
             </div>
@@ -194,7 +194,7 @@ export function HomePage({ services, onNavigate }: HomePageProps) {
             <div className="font-display text-2xl sm:text-3xl font-semibold text-teal-300">
               24 / 7 AI
             </div>
-            <div className="text-sm text-slate-400 mt-1">Instant phone &amp; chat desk</div>
+            <div className="text-sm text-slate-400 mt-1">Instant AI chat desk</div>
           </div>
         </div>
       </section>
@@ -432,7 +432,7 @@ export function HomePage({ services, onNavigate }: HomePageProps) {
               onClick={() => onNavigate('/demo')}
               className="min-h-[52px] w-full rounded-xl bg-[#14B8A6] hover:bg-teal-400 text-[#041311] font-semibold text-base cursor-pointer"
             >
-              Book Now with AI Receptionist
+              Chat with Noor to Book Now
             </button>
             <button
               type="button"

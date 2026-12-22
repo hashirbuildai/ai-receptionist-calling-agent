@@ -274,7 +274,7 @@ export function PaymentPage({ bookingId, store, onNavigate }: PaymentPageProps) 
                 onClick={() => onNavigate('/demo')}
                 className="min-h-[48px] px-5 rounded-xl bg-[#C8102E] text-white font-semibold text-sm cursor-pointer"
               >
-                Go to Live Call Demo
+                Chat with Noor
               </button>
               <button
                 type="button"

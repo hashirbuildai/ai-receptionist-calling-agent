@@ -140,8 +140,8 @@ export function Layout({ currentPath, onNavigate, children }: LayoutProps) {
               </div>
               <p className="text-sm text-slate-400 max-w-sm leading-relaxed">
                 Luxury hair, skin, bridal, and wellness studio in Gulberg III, Lahore.
-                Powered by {BUSINESS_INFO.poweredBy} for instant 24/7 phone and chat
-                appointment booking.
+                Powered by {BUSINESS_INFO.poweredBy} for instant 24/7 AI chat appointment
+                booking.
               </p>
             </div>
 

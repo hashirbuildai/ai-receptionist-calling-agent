@@ -20,7 +20,6 @@ import {
 import { ADMIN_PASSWORD, APPS_SCRIPT_TEMPLATE, MEDIA_ASSETS } from '../config';
 import { formatCurrency, formatReadableDate, getOffsetDateISO } from '../data/seed';
 import { formatPkr } from '../lib/jazzcash';
-import { getVoiceRuntimeStatus } from '../lib/voice';
 import type { CrmStore } from '../store/crmStore';
 import type {
   AppointmentStatus,
@@ -33,7 +32,7 @@ interface AdminPageProps {
   onNavigate: (path: string) => void;
 }
 
-type AdminTab = 'appointments' | 'payments' | 'customers' | 'calls' | 'services' | 'settings';
+type AdminTab = 'appointments' | 'payments' | 'customers' | 'chats' | 'services' | 'settings';
 
 const SESSION_KEY = 'noordesk_admin_auth_v1';
 
@@ -93,7 +92,7 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
   const [statusFilter, setStatusFilter] = useState<'all' | AppointmentStatus>('all');
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; tone: 'teal' | 'amber' | 'rose' } | null>(null);
-  const [expandedCallId, setExpandedCallId] = useState<string | null>(null);
+  const [expandedChatId, setExpandedChatId] = useState<string | null>(null);
 
   const [editingService, setEditingService] = useState<ServiceItem | null>(null);
   const [newSlotInput, setNewSlotInput] = useState('');
@@ -144,12 +143,12 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
     return {
       todayBookings,
       totalCustomers: store.customers.length,
-      callsHandled: store.callLogs.length,
+      chatsHandled: store.chatLogs.length,
       revenueEstimate,
       pendingPaymentsTotalPkr,
       paidAdvanceTotalPkr,
     };
-  }, [store.appointments, store.callLogs.length, store.customers.length, store.payments, todayISO]);
+  }, [store.appointments, store.chatLogs.length, store.customers.length, store.payments, todayISO]);
 
   const query = search.trim().toLowerCase();
 
@@ -188,9 +187,9 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
     );
   }, [query, store.customers]);
 
-  const filteredCalls = useMemo(() => {
-    if (!query) return store.callLogs;
-    return store.callLogs.filter(
+  const filteredChats = useMemo(() => {
+    if (!query) return store.chatLogs;
+    return store.chatLogs.filter(
       (c) =>
         c.callerName.toLowerCase().includes(query) ||
         c.callerPhone.toLowerCase().includes(query) ||
@@ -198,7 +197,7 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
         (c.serviceRequested || '').toLowerCase().includes(query) ||
         (c.reminderNote || '').toLowerCase().includes(query)
     );
-  }, [query, store.callLogs]);
+  }, [query, store.chatLogs]);
 
   const handleRetrySync = async (appointmentId: string) => {
     setSyncingId(appointmentId);
@@ -268,7 +267,7 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
     store.saveService({
       ...editingService,
       name: editingService.name.trim(),
-      description: editingService.description.trim() || 'Available for phone booking.',
+      description: editingService.description.trim() || 'Available for chat booking.',
       availableSlots:
         editingService.availableSlots.length > 0
           ? editingService.availableSlots
@@ -276,7 +275,7 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
     });
     setServiceFormOpen(false);
     setEditingService(null);
-    showToast('Service saved. Live Call Demo & Services page updated.', 'teal');
+    showToast('Service saved. Chat booking & Services page updated.', 'teal');
   };
 
   const handleSaveSettings = (event: FormEvent) => {
@@ -309,7 +308,7 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
             Owner CRM Login
           </h1>
           <p className="text-sm text-slate-400 mb-6">
-            Enter your admin password to view appointments, payments, customers, call logs,
+            Enter your admin password to view appointments, payments, customers, chat logs,
             and service timings.
           </p>
 
@@ -464,9 +463,9 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
             </p>
           </div>
           <div className="rounded-2xl border border-white/[0.08] bg-[#0E141B] p-4 sm:p-5">
-            <p className="text-xs sm:text-sm text-slate-400">Calls Handled</p>
+            <p className="text-xs sm:text-sm text-slate-400">Chats Handled</p>
             <p className="font-display text-2xl sm:text-3xl font-semibold text-teal-300 tabular-nums mt-1">
-              {stats.callsHandled}
+              {stats.chatsHandled}
             </p>
           </div>
           <div className="rounded-2xl border border-white/[0.08] bg-[#0E141B] p-4 sm:p-5">
@@ -495,7 +494,7 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                 { id: 'appointments', label: `Appointments (${store.appointments.length})` },
                 { id: 'payments', label: `Payments (${store.payments.length})` },
                 { id: 'customers', label: `Customers (${store.customers.length})` },
-                { id: 'calls', label: `Call Logs (${store.callLogs.length})` },
+                { id: 'chats', label: `Chat Logs (${store.chatLogs.length})` },
                 { id: 'services', label: 'Services' },
                 { id: 'settings', label: 'Sheets & Settings' },
               ] as const
@@ -523,7 +522,7 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
           {(tab === 'appointments' ||
             tab === 'payments' ||
             tab === 'customers' ||
-            tab === 'calls') && (
+            tab === 'chats') && (
             <div className="relative w-full lg:w-72">
               <Search
                 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -997,16 +996,16 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
           </section>
         )}
 
-        {/* Tab: Call Logs */}
-        {tab === 'calls' && (
+        {/* Tab: Chat Logs */}
+        {tab === 'chats' && (
           <section className="space-y-3">
-            {filteredCalls.length === 0 ? (
+            {filteredChats.length === 0 ? (
               <div className="rounded-2xl border border-white/[0.08] bg-[#0E141B] p-10 text-center text-slate-400">
-                No call logs match your search.
+                No chat logs match your search.
               </div>
             ) : (
-              filteredCalls.map((log) => {
-                const expanded = expandedCallId === log.id;
+              filteredChats.map((log) => {
+                const expanded = expandedChatId === log.id;
                 const sync = syncLabel(log.sheetSyncStatus);
                 return (
                   <article
@@ -1015,7 +1014,7 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                   >
                     <button
                       type="button"
-                      onClick={() => setExpandedCallId(expanded ? null : log.id)}
+                      onClick={() => setExpandedChatId(expanded ? null : log.id)}
                       className="w-full p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left hover:bg-white/[0.02] cursor-pointer"
                     >
                       <div className="min-w-0">
@@ -1057,7 +1056,7 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                           </span>
                         </h3>
                         <p className="text-sm text-slate-400">
-                          {log.serviceRequested || 'General call'} ·{' '}
+                          {log.serviceRequested || 'General inquiry'} ·{' '}
                           {new Date(log.createdAt).toLocaleString()}
                         </p>
                         {log.reminderNote && (
@@ -1096,7 +1095,7 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                                 {m.sender === 'ai'
                                   ? 'Noor:'
                                   : m.sender === 'customer'
-                                    ? 'Caller:'
+                                    ? 'Guest:'
                                     : 'Note:'}
                               </span>
                               <span className="text-slate-200">{m.text}</span>
@@ -1124,7 +1123,7 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                   Services &amp; Available Timings
                 </h2>
                 <p className="text-sm text-slate-400">
-                  Changes appear immediately on the Services page and Live Call Demo.
+                  Changes appear immediately on the Services page and AI chat booking.
                 </p>
               </div>
               <button
@@ -1286,7 +1285,7 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                     }
                     className="w-5 h-5 accent-teal-500"
                   />
-                  <span>Active (available for callers to book)</span>
+                  <span>Active (available for guests to book)</span>
                 </label>
 
                 <div className="flex flex-wrap gap-3 pt-2">
@@ -1472,38 +1471,6 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                     ))}
                   </div>
                 )}
-              </div>
-
-              <div className="rounded-2xl border border-white/[0.08] bg-[#0E141B] p-6">
-                <h2 className="font-display text-lg font-semibold text-white mb-2">
-                  Voice Status
-                </h2>
-                {(() => {
-                  const vs = getVoiceRuntimeStatus();
-                  return (
-                    <div className="space-y-2 text-sm text-slate-300">
-                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-                        <span>
-                          Provider: <strong className="text-teal-300">{vs.provider}</strong>
-                        </span>
-                        <span>
-                          Voice: <strong className="text-[#D4AF37]">{vs.voiceName}</strong>
-                        </span>
-                        <span>
-                          Model: <code className="font-mono-tabular text-slate-200">{vs.model}</code>
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-400">
-                        {vs.fallbackActive
-                          ? 'Fallback active: switched to browser speechSynthesis after an API/quota error this session.'
-                          : 'Automatic fallback: switches to browser speechSynthesis if any API error, 401/429, or credit limit occurs.'}
-                      </p>
-                      <p className="text-xs text-amber-200/90">
-                        Demo key in client config — move server-side for a real client.
-                      </p>
-                    </div>
-                  );
-                })()}
               </div>
 
               <div className="rounded-2xl border border-white/[0.08] bg-[#0E141B] p-6">

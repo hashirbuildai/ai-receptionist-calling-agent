@@ -8,7 +8,7 @@ import { useRouter } from './lib/router';
 import { AdminPage } from './pages/AdminPage';
 import { CheckBookingPage } from './pages/CheckBookingPage';
 import { ContactPage } from './pages/ContactPage';
-import { DemoCallPage } from './pages/DemoCallPage';
+import { DemoChatPage } from './pages/DemoChatPage';
 import { HomePage } from './pages/HomePage';
 import { PaymentPage } from './pages/PaymentPage';
 import { ServiceDetailPage } from './pages/ServiceDetailPage';
@@ -35,7 +35,7 @@ export default function App() {
     <Layout currentPath={path} onNavigate={navigate}>
       {path === '/' && <HomePage services={store.services} onNavigate={navigate} />}
       {path === '/demo' && (
-        <DemoCallPage
+        <DemoChatPage
           store={store}
           preselectedServiceSlug={preselectedServiceSlug}
           onNavigate={navigate}

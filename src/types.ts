@@ -25,16 +25,7 @@ export type PaymentStatus = 'Paid' | 'Pending' | 'Failed';
 
 export type SheetSyncStatus = 'synced' | 'not_configured' | 'failed' | 'local_only';
 
-export type CallLanguageMode = 'bilingual' | 'english' | 'roman_urdu';
-
-export type WorkflowNodeKey =
-  | 'call_received'
-  | 'ai_understanding'
-  | 'slot_check'
-  | 'booking'
-  | 'crm'
-  | 'google_sheets'
-  | 'reminder';
+export type ChatLanguageMode = 'bilingual' | 'english' | 'roman_urdu';
 
 export interface ServiceItem {
   id: string;
@@ -75,8 +66,8 @@ export interface Appointment {
   durationMins: number;
   price: number;
   status: AppointmentStatus;
-  source: 'Live Call Demo' | 'Live Chat' | 'Manual CRM' | 'Phone AI' | 'Google Sheets';
-  languageMode?: CallLanguageMode;
+  source: 'AI Chat' | 'Manual CRM' | 'Google Sheets';
+  languageMode?: ChatLanguageMode;
   sheetSyncStatus: SheetSyncStatus;
   sheetSyncMessage?: string;
   createdAt: string;
@@ -106,7 +97,7 @@ export interface TranscriptMessage {
   timestamp: string;
 }
 
-export interface CallLog {
+export interface ChatLog {
   id: string;
   bookingId?: string;
   callerName: string;
@@ -115,7 +106,7 @@ export interface CallLog {
   durationSeconds: number;
   outcome: 'Booked' | 'Pending Payment' | 'Cancelled' | 'Ended Early' | 'Inquiry';
   reminderNote?: string;
-  languageMode: CallLanguageMode;
+  languageMode: ChatLanguageMode;
   sheetSyncStatus: SheetSyncStatus;
   transcript: TranscriptMessage[];
   createdAt: string;

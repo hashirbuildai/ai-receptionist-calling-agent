@@ -30,7 +30,7 @@ export function ServicesPage({ services, onNavigate }: ServicesPageProps) {
           </h1>
           <p className="text-base text-slate-300">
             Tap any service to view full details, benefits, duration, and available daily
-            timings—or book directly with our AI receptionist.
+            timings—or book directly in chat with Noor.
           </p>
         </div>
 

@@ -10,13 +10,6 @@ export const GOOGLE_SHEET_URL =
 
 export const ADMIN_PASSWORD = 'admin123';
 
-export type VoiceProvider = 'browser' | 'elevenlabs' | 'openai';
-export const VOICE_PROVIDER: VoiceProvider = 'elevenlabs';
-export const VOICE_API_KEY = 'sk_48a1d2c9ddf2ab0ef2fb6c6d0ef6b3b8c7f7a0aeb0eef9035';
-export const ELEVENLABS_MODEL = 'eleven_flash_v2_5';
-export const ELEVENLABS_VOICE_ID = 'EXAVITQu4vr4xnSDxMaL';
-export const ELEVENLABS_VOICE_NAME = 'Sarah';
-
 export const BUSINESS_INFO = {
   name: 'Noor Salon & Studio',
   poweredBy: 'NoorDesk AI',
@@ -26,7 +19,7 @@ export const BUSINESS_INFO = {
   email: 'hello@noorsalon.example',
   address: '42 Main Boulevard, Gulberg III, Lahore',
   hours: 'Mon – Sun, 9:00 AM – 9:00 PM',
-  aiHours: 'AI Receptionist answers 24/7',
+  aiHours: '24/7 AI chat desk',
 };
 
 export const MEDIA_ASSETS = {
@@ -59,7 +52,7 @@ export const APPS_SCRIPT_TEMPLATE = `function doPost(e) {
       data.amount || data.price || 0,
       data.status || "Pending Payment",
       data.language || "English + Roman Urdu",
-      data.source || "Live Call Demo"
+      data.source || "AI Chat"
     ]);
     return ContentService
       .createTextOutput(JSON.stringify({ ok: true, bookingId: data.bookingId }))
