@@ -20,6 +20,7 @@ import {
 import { ADMIN_PASSWORD, APPS_SCRIPT_TEMPLATE, MEDIA_ASSETS } from '../config';
 import { formatCurrency, formatReadableDate, getOffsetDateISO } from '../data/seed';
 import { formatPkr } from '../lib/jazzcash';
+import { getVoiceRuntimeStatus } from '../lib/voice';
 import type { CrmStore } from '../store/crmStore';
 import type {
   AppointmentStatus,
@@ -215,6 +216,7 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
   const openNewService = () => {
     setEditingService({
       id: `srv-${Date.now()}`,
+      slug: '',
       name: '',
       category: 'Salon',
       description: '',
@@ -1470,6 +1472,38 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                     ))}
                   </div>
                 )}
+              </div>
+
+              <div className="rounded-2xl border border-white/[0.08] bg-[#0E141B] p-6">
+                <h2 className="font-display text-lg font-semibold text-white mb-2">
+                  Voice Status
+                </h2>
+                {(() => {
+                  const vs = getVoiceRuntimeStatus();
+                  return (
+                    <div className="space-y-2 text-sm text-slate-300">
+                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                        <span>
+                          Provider: <strong className="text-teal-300">{vs.provider}</strong>
+                        </span>
+                        <span>
+                          Voice: <strong className="text-[#D4AF37]">{vs.voiceName}</strong>
+                        </span>
+                        <span>
+                          Model: <code className="font-mono-tabular text-slate-200">{vs.model}</code>
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-400">
+                        {vs.fallbackActive
+                          ? 'Fallback active: switched to browser speechSynthesis after an API/quota error this session.'
+                          : 'Automatic fallback: switches to browser speechSynthesis if any API error, 401/429, or credit limit occurs.'}
+                      </p>
+                      <p className="text-xs text-amber-200/90">
+                        Demo key in client config — move server-side for a real client.
+                      </p>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="rounded-2xl border border-white/[0.08] bg-[#0E141B] p-6">

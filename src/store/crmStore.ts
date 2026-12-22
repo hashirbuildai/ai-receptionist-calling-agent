@@ -7,6 +7,7 @@ import {
   SEED_PAYMENTS,
   SEED_SERVICES,
   normalizeStatus,
+  slugifyServiceName,
 } from '../data/seed';
 import { ADVANCE_AMOUNT_PKR, generateTxnId, getServiceTotalPkr } from '../lib/jazzcash';
 import type {
@@ -45,6 +46,21 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
+/**
+ * Ensures any previously stored services get slugs & benefits, and ensures
+ * all 8 core salon/clinic service slugs are always present.
+ */
+function readNormalizedServices(): ServiceItem[] {
+  const stored = readJson<ServiceItem[]>(STORAGE_KEYS.services, SEED_SERVICES);
+  const withSlugs = stored.map((srv) => ({
+    ...srv,
+    slug: srv.slug || slugifyServiceName(srv.name),
+  }));
+  const existingSlugs = new Set(withSlugs.map((s) => s.slug));
+  const missingCore = SEED_SERVICES.filter((seed) => !existingSlugs.has(seed.slug));
+  return [...withSlugs, ...missingCore];
+}
+
 function readNormalizedAppointments(): Appointment[] {
   const list = readJson<Appointment[]>(STORAGE_KEYS.appointments, SEED_APPOINTMENTS);
   return list.map((apt) => ({
@@ -77,6 +93,24 @@ export function generateBookingId(): string {
 
 export function normalizePhone(phone: string): string {
   return phone.replace(/[^\d+]/g, '');
+}
+
+/**
+ * Matches Pakistani and international phone numbers regardless of spaces,
+ * dashes, +92, 92, or leading 0 prefixes (e.g. "+92 300 1234567" == "03001234567").
+ */
+export function phonesMatch(a: string, b: string): boolean {
+  const canonical = (raw: string): string => {
+    let digits = (raw || '').replace(/\D/g, '');
+    if (digits.startsWith('0092')) digits = digits.slice(4);
+    else if (digits.startsWith('92') && digits.length >= 11) digits = digits.slice(2);
+    if (digits.startsWith('0')) digits = digits.slice(1);
+    return digits;
+  };
+  const ca = canonical(a);
+  const cb = canonical(b);
+  if (!ca || !cb || ca.length < 7 || cb.length < 7) return false;
+  return ca === cb || ca.endsWith(cb) || cb.endsWith(ca);
 }
 
 async function postToSheets(
@@ -207,6 +241,124 @@ export async function postPaymentToSheets(
   );
 }
 
+function readSheetField(row: Record<string, unknown>, keys: string[]): string {
+  for (const key of keys) {
+    if (row[key] !== undefined && row[key] !== null && String(row[key]).trim() !== '') {
+      return String(row[key]).trim();
+    }
+  }
+  // Case-insensitive fallback
+  const lowerMap = new Map<string, unknown>();
+  Object.entries(row).forEach(([k, v]) => lowerMap.set(k.toLowerCase().replace(/\s+/g, ''), v));
+  for (const key of keys) {
+    const val = lowerMap.get(key.toLowerCase().replace(/\s+/g, ''));
+    if (val !== undefined && val !== null && String(val).trim() !== '') {
+      return String(val).trim();
+    }
+  }
+  return '';
+}
+
+export async function fetchBookingFromSheets(
+  bookingId: string,
+  phone: string,
+  services: ServiceItem[]
+): Promise<{ appointment: Appointment | null; error?: string }> {
+  const url = getEffectiveSheetSettings().webAppUrl;
+  if (!url) {
+    return { appointment: null, error: 'Google Sheets lookup URL is not set.' };
+  }
+
+  const targetId = bookingId.trim().toUpperCase();
+
+  try {
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 12000);
+    const res = await fetch(url, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: controller.signal,
+    });
+    window.clearTimeout(timeoutId);
+
+    if (!res.ok) {
+      return { appointment: null, error: `Could not query Google Sheets (HTTP ${res.status}).` };
+    }
+
+    const json = (await res.json()) as Record<string, unknown>;
+    const rawList = Array.isArray(json.appointments)
+      ? json.appointments
+      : Array.isArray(json.data)
+        ? json.data
+        : Array.isArray(json)
+          ? json
+          : [];
+
+    for (const item of rawList) {
+      if (!item || typeof item !== 'object') continue;
+      const row = item as Record<string, unknown>;
+      const rowBookingId = readSheetField(row, [
+        'bookingId',
+        'BookingID',
+        'Booking ID',
+        'booking_id',
+        'id',
+      ]).toUpperCase();
+      const rowPhone = readSheetField(row, ['phone', 'Phone', 'customerPhone', 'mobile']);
+
+      if (rowBookingId === targetId && phonesMatch(rowPhone, phone)) {
+        const serviceName =
+          readSheetField(row, ['service', 'Service', 'serviceName', 'Service Name']) ||
+          'Salon Appointment';
+        const matchedService = services.find(
+          (s) => s.name.toLowerCase() === serviceName.toLowerCase()
+        );
+        const statusRaw =
+          readSheetField(row, ['status', 'Status']) || 'Confirmed';
+        const customerName =
+          readSheetField(row, ['customerName', 'Customer Name', 'name', 'Name', 'customer']) ||
+          'Valued Guest';
+        const date = readSheetField(row, ['date', 'Date']) || new Date().toISOString().slice(0, 10);
+        const time = readSheetField(row, ['time', 'Time']) || 'TBD';
+        const rawPrice = Number(readSheetField(row, ['price', 'Price', 'amount', 'Amount']));
+
+        const appointment: Appointment = {
+          id: `sheet-${rowBookingId}`,
+          bookingId: rowBookingId,
+          customerId: `sheet-cust-${rowBookingId}`,
+          customerName,
+          phone: rowPhone,
+          serviceId: matchedService?.id || 'srv-external',
+          serviceName,
+          date,
+          time,
+          durationMins: matchedService?.durationMins || 45,
+          price: Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : matchedService?.price || 55,
+          status: normalizeStatus(statusRaw),
+          source: 'Google Sheets',
+          sheetSyncStatus: 'synced',
+          sheetSyncMessage: 'Loaded live from Google Sheets',
+          createdAt:
+            readSheetField(row, ['createdAt', 'Created At', 'timestamp']) ||
+            new Date().toISOString(),
+        };
+
+        return { appointment };
+      }
+    }
+
+    return { appointment: null };
+  } catch (err) {
+    const isAbort = err instanceof DOMException && err.name === 'AbortError';
+    return {
+      appointment: null,
+      error: isAbort
+        ? 'Google Sheets lookup timed out. Please try again.'
+        : 'Could not reach Google Sheets right now.',
+    };
+  }
+}
+
 export interface CreateBookingInput {
   customerName: string;
   phone: string;
@@ -229,9 +381,7 @@ export interface CompletePaymentInput {
 }
 
 export function useCrmStore() {
-  const [services, setServices] = useState<ServiceItem[]>(() =>
-    readJson<ServiceItem[]>(STORAGE_KEYS.services, SEED_SERVICES)
-  );
+  const [services, setServices] = useState<ServiceItem[]>(() => readNormalizedServices());
   const [customers, setCustomers] = useState<Customer[]>(() =>
     readJson<Customer[]>(STORAGE_KEYS.customers, SEED_CUSTOMERS)
   );
@@ -254,7 +404,7 @@ export function useCrmStore() {
   useEffect(() => {
     const handleStorage = (event: StorageEvent) => {
       if (event.key === STORAGE_KEYS.services) {
-        setServices(readJson(STORAGE_KEYS.services, SEED_SERVICES));
+        setServices(readNormalizedServices());
       } else if (event.key === STORAGE_KEYS.customers) {
         setCustomers(readJson(STORAGE_KEYS.customers, SEED_CUSTOMERS));
       } else if (event.key === STORAGE_KEYS.appointments) {
@@ -344,6 +494,49 @@ export function useCrmStore() {
       return appointments.find((apt) => apt.bookingId.toUpperCase() === target);
     },
     [appointments]
+  );
+
+  const upsertExternalAppointment = useCallback(
+    (apt: Appointment) => {
+      const current = readNormalizedAppointments();
+      const idx = current.findIndex(
+        (item) => item.bookingId.toUpperCase() === apt.bookingId.toUpperCase()
+      );
+      const next =
+        idx >= 0 ? current.map((item, i) => (i === idx ? apt : item)) : [apt, ...current];
+      persistAppointments(next);
+    },
+    [persistAppointments]
+  );
+
+  const lookupBooking = useCallback(
+    async (
+      bookingId: string,
+      phone: string
+    ): Promise<{
+      appointment: Appointment | null;
+      source: 'local' | 'sheets' | null;
+      error?: string;
+    }> => {
+      const targetId = bookingId.trim().toUpperCase();
+      const localList = readNormalizedAppointments();
+      const localMatch = localList.find(
+        (apt) =>
+          apt.bookingId.toUpperCase() === targetId && phonesMatch(apt.phone, phone)
+      );
+
+      if (localMatch) {
+        return { appointment: localMatch, source: 'local' };
+      }
+
+      const sheetRes = await fetchBookingFromSheets(targetId, phone, services);
+      if (sheetRes.appointment) {
+        return { appointment: sheetRes.appointment, source: 'sheets' };
+      }
+
+      return { appointment: null, source: null, error: sheetRes.error };
+    },
+    [services]
   );
 
   const createBookingFromCall = useCallback(
@@ -456,7 +649,7 @@ export function useCrmStore() {
         outcome: status === 'Pending Payment' ? 'Pending Payment' : 'Booked',
         reminderNote:
           status === 'Pending Payment'
-            ? `Advance Rs ${ADVANCE_AMOUNT_PKR} pending. Send JazzCash link /pay/${bookingId} if unpaid.`
+            ? `Advance Rs ${ADVANCE_AMOUNT_PKR} pending. Follow up with payment link /pay/${bookingId}.`
             : undefined,
         languageMode: input.languageMode,
         sheetSyncStatus: syncResult.status,
@@ -517,7 +710,10 @@ export function useCrmStore() {
   );
 
   const cancelBookingByCustomer = useCallback(
-    async (bookingId: string, note = 'Cancelled by caller during demo call.'): Promise<SheetSyncResult> => {
+    async (
+      bookingId: string,
+      note = 'Cancelled by caller.'
+    ): Promise<SheetSyncResult> => {
       const currentAppointments = readNormalizedAppointments();
       const result = await postStatusToSheets(
         bookingId,
@@ -614,7 +810,11 @@ export function useCrmStore() {
 
       const currentPayments = readJson<PaymentRecord[]>(STORAGE_KEYS.payments, SEED_PAYMENTS);
       const withoutOldPending = currentPayments.filter(
-        (p) => !(p.bookingId.toUpperCase() === apt.bookingId.toUpperCase() && p.status === 'Pending')
+        (p) =>
+          !(
+            p.bookingId.toUpperCase() === apt.bookingId.toUpperCase() &&
+            p.status === 'Pending'
+          )
       );
       persistPayments([finalPayment, ...withoutOldPending]);
       persistAppointments(
@@ -720,11 +920,15 @@ export function useCrmStore() {
 
   const saveService = useCallback(
     (service: ServiceItem) => {
-      const current = readJson<ServiceItem[]>(STORAGE_KEYS.services, SEED_SERVICES);
-      const exists = current.some((s) => s.id === service.id);
+      const normalizedService: ServiceItem = {
+        ...service,
+        slug: service.slug || slugifyServiceName(service.name),
+      };
+      const current = readNormalizedServices();
+      const exists = current.some((s) => s.id === normalizedService.id);
       const next = exists
-        ? current.map((s) => (s.id === service.id ? service : s))
-        : [service, ...current];
+        ? current.map((s) => (s.id === normalizedService.id ? normalizedService : s))
+        : [normalizedService, ...current];
       persistServices(next);
     },
     [persistServices]
@@ -732,7 +936,7 @@ export function useCrmStore() {
 
   const deleteService = useCallback(
     (serviceId: string) => {
-      const current = readJson<ServiceItem[]>(STORAGE_KEYS.services, SEED_SERVICES);
+      const current = readNormalizedServices();
       persistServices(current.filter((s) => s.id !== serviceId));
     },
     [persistServices]
@@ -779,6 +983,8 @@ export function useCrmStore() {
     updateSheetSettings,
     getAvailableSlots,
     findAppointmentByBookingId,
+    upsertExternalAppointment,
+    lookupBooking,
     createBookingFromCall,
     markPendingPaymentFollowUp,
     cancelBookingByCustomer,

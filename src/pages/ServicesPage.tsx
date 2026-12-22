@@ -1,16 +1,16 @@
 import { useState } from 'react';
-import { PhoneCall } from 'lucide-react';
+import { ArrowRight, CalendarCheck } from 'lucide-react';
 import { SafeImage } from '../components/SafeImage';
-import { formatCurrency } from '../data/seed';
-import type { RoutePath, ServiceItem } from '../types';
+import { formatPkr, getServiceTotalPkr } from '../lib/jazzcash';
+import type { ServiceItem } from '../types';
 
 interface ServicesPageProps {
   services: ServiceItem[];
-  onNavigate: (path: RoutePath) => void;
+  onNavigate: (path: string) => void;
 }
 
 export function ServicesPage({ services, onNavigate }: ServicesPageProps) {
-  const [category, setCategory] = useState<'All' | 'Clinic' | 'Salon'>('All');
+  const [category, setCategory] = useState<'All' | 'Salon' | 'Clinic'>('All');
 
   const activeServices = services.filter((service) => service.active);
   const filtered =
@@ -23,24 +23,23 @@ export function ServicesPage({ services, onNavigate }: ServicesPageProps) {
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
         <div className="max-w-2xl">
           <p className="text-sm font-medium text-[#D4AF37] mb-2">
-            Services &amp; Timings
+            Salon &amp; Clinic Menu
           </p>
-          <h1 className="font-display text-balance text-3xl sm:text-5xl font-semibold text-white mb-3">
-            Clinic &amp; salon treatments you can book by phone
+          <h1 className="font-display text-balance text-[clamp(1.9rem,4vw,3rem)] font-semibold text-white mb-3">
+            Explore our services &amp; book your slot
           </h1>
           <p className="text-base text-slate-300">
-            Every price and time slot below is connected to the live booking schedule.
-            Call our AI receptionist anytime to reserve your spot.
+            Tap any service to view full details, benefits, duration, and available daily
+            timings—or book directly with our AI receptionist.
           </p>
         </div>
 
-        {/* Interactive segmented filter control */}
         <div
           className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#0E141B] border border-white/[0.08] self-start md:self-auto"
           role="group"
           aria-label="Filter services by category"
         >
-          {(['All', 'Clinic', 'Salon'] as const).map((option) => {
+          {(['All', 'Salon', 'Clinic'] as const).map((option) => {
             const active = category === option;
             return (
               <button
@@ -68,7 +67,7 @@ export function ServicesPage({ services, onNavigate }: ServicesPageProps) {
           <button
             type="button"
             onClick={() => setCategory('All')}
-            className="min-h-[44px] px-5 rounded-lg border border-white/15 text-sm font-medium text-white hover:border-white/35 transition-colors cursor-pointer"
+            className="min-h-[44px] px-5 rounded-lg border border-white/15 text-sm font-medium text-white hover:border-white/35 cursor-pointer"
           >
             Show All Services
           </button>
@@ -80,14 +79,18 @@ export function ServicesPage({ services, onNavigate }: ServicesPageProps) {
               key={service.id}
               className="rounded-2xl border border-white/[0.08] bg-[#0E141B] overflow-hidden flex flex-col"
             >
-              <div className="aspect-[4/3] w-full overflow-hidden bg-[#131B24]">
+              <button
+                type="button"
+                onClick={() => onNavigate(`/services/${service.slug}`)}
+                className="aspect-[4/3] w-full overflow-hidden bg-[#131B24] block cursor-pointer"
+              >
                 <SafeImage
                   src={service.imageUrl}
                   alt={service.name}
                   fallbackLabel={service.name}
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-cover hover:scale-[1.03] transition-transform duration-300"
                 />
-              </div>
+              </button>
 
               <div className="p-6 flex flex-col flex-1">
                 <div className="flex items-center justify-between gap-2 text-xs text-slate-400 mb-2">
@@ -95,33 +98,40 @@ export function ServicesPage({ services, onNavigate }: ServicesPageProps) {
                     {service.category} · {service.durationMins} mins
                   </span>
                   <span className="font-mono-tabular text-sm font-semibold text-[#D4AF37]">
-                    {formatCurrency(service.price)}
+                    {formatPkr(getServiceTotalPkr(service.price))}
                   </span>
                 </div>
 
-                <h2 className="font-display text-xl font-semibold text-white mb-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigate(`/services/${service.slug}`)}
+                  className="text-left font-display text-xl font-semibold text-white hover:text-teal-300 transition-colors cursor-pointer mb-2"
+                >
                   {service.name}
-                </h2>
+                </button>
 
                 <p className="text-sm text-slate-300 leading-relaxed mb-5 flex-1">
                   {service.description}
                 </p>
 
-                <div className="pt-4 border-t border-white/[0.06] mb-5">
-                  <p className="text-xs text-slate-400 mb-1.5">Daily timings</p>
-                  <p className="font-mono-tabular text-xs text-slate-200 leading-relaxed">
-                    {service.availableSlots.join('  ·  ')}
-                  </p>
+                <div className="flex flex-col sm:flex-row gap-2.5 pt-4 border-t border-white/[0.06]">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(`/demo?service=${service.slug}`)}
+                    className="inline-flex items-center justify-center gap-2 min-h-[46px] flex-1 rounded-xl bg-[#14B8A6] hover:bg-teal-400 text-[#041311] font-semibold text-sm cursor-pointer"
+                  >
+                    <CalendarCheck className="w-4 h-4" aria-hidden="true" />
+                    <span>Book This Service</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(`/services/${service.slug}`)}
+                    className="inline-flex items-center justify-center gap-1 min-h-[46px] px-4 rounded-xl border border-white/15 hover:border-white/35 text-sm font-medium text-white cursor-pointer"
+                  >
+                    <span>Details</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => onNavigate('/demo')}
-                  className="inline-flex items-center justify-center gap-2 min-h-[48px] w-full rounded-xl bg-[#14B8A6] hover:bg-teal-400 text-[#041311] font-semibold text-sm transition-colors cursor-pointer"
-                >
-                  <PhoneCall className="w-4 h-4" aria-hidden="true" />
-                  <span>Book by Live Call</span>
-                </button>
               </div>
             </article>
           ))}

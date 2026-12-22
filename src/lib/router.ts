@@ -1,33 +1,83 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { RoutePath } from '../types';
 
-const STATIC_ROUTES: RoutePath[] = ['/', '/demo', '/services', '/contact', '/admin'];
+const STATIC_ROUTES: RoutePath[] = [
+  '/',
+  '/demo',
+  '/services',
+  '/check-booking',
+  '/contact',
+  '/admin',
+];
 
-function normalizePath(rawPath: string): { path: RoutePath; payBookingId: string | null } {
+export interface RouteState {
+  path: RoutePath;
+  payBookingId: string | null;
+  serviceSlug: string | null;
+  preselectedServiceSlug: string | null;
+}
+
+function parseLocation(rawPath: string, rawSearch: string): RouteState {
   const cleaned = rawPath.replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams(rawSearch);
+  const preselected = params.get('service');
+
   if (cleaned.startsWith('/pay/')) {
     const id = decodeURIComponent(cleaned.slice('/pay/'.length)).trim();
     if (id) {
-      return { path: `/pay/${id}` as RoutePath, payBookingId: id };
+      return {
+        path: `/pay/${id}` as RoutePath,
+        payBookingId: id,
+        serviceSlug: null,
+        preselectedServiceSlug: null,
+      };
     }
   }
-  if (STATIC_ROUTES.includes(cleaned as RoutePath)) {
-    return { path: cleaned as RoutePath, payBookingId: null };
+
+  if (cleaned.startsWith('/services/')) {
+    const slug = decodeURIComponent(cleaned.slice('/services/'.length)).trim();
+    if (slug) {
+      return {
+        path: `/services/${slug}` as RoutePath,
+        payBookingId: null,
+        serviceSlug: slug,
+        preselectedServiceSlug: null,
+      };
+    }
   }
-  return { path: '/', payBookingId: null };
+
+  if (STATIC_ROUTES.includes(cleaned as RoutePath)) {
+    return {
+      path: cleaned as RoutePath,
+      payBookingId: null,
+      serviceSlug: null,
+      preselectedServiceSlug: cleaned === '/demo' && preselected ? preselected : null,
+    };
+  }
+
+  return {
+    path: '/',
+    payBookingId: null,
+    serviceSlug: null,
+    preselectedServiceSlug: null,
+  };
 }
 
 export function useRouter() {
-  const [routeState, setRouteState] = useState<{ path: RoutePath; payBookingId: string | null }>(
-    () =>
-      typeof window !== 'undefined'
-        ? normalizePath(window.location.pathname)
-        : { path: '/', payBookingId: null }
+  const [routeState, setRouteState] = useState<RouteState>(() =>
+    typeof window !== 'undefined'
+      ? parseLocation(window.location.pathname, window.location.search)
+      : {
+          path: '/',
+          payBookingId: null,
+          serviceSlug: null,
+          preselectedServiceSlug: null,
+        }
   );
 
   useEffect(() => {
     const handlePopState = () => {
-      setRouteState(normalizePath(window.location.pathname));
+      setRouteState(parseLocation(window.location.pathname, window.location.search));
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -35,17 +85,19 @@ export function useRouter() {
 
   const navigate = useCallback((to: RoutePath | string) => {
     if (typeof window === 'undefined') return;
-    const next = normalizePath(to);
-    if (window.location.pathname !== next.path) {
-      window.history.pushState({}, '', next.path);
+    const [rawPath, rawQuery = ''] = to.split('?');
+    const search = rawQuery ? `?${rawQuery}` : '';
+    const next = parseLocation(rawPath, search);
+    const fullUrl = `${next.path}${search}`;
+    if (`${window.location.pathname}${window.location.search}` !== fullUrl) {
+      window.history.pushState({}, '', fullUrl);
     }
     setRouteState(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   return {
-    path: routeState.path,
-    payBookingId: routeState.payBookingId,
+    ...routeState,
     navigate,
   };
 }

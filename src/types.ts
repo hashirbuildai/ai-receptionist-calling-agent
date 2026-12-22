@@ -1,4 +1,12 @@
-export type RoutePath = '/' | '/demo' | '/services' | '/contact' | '/admin' | `/pay/${string}`;
+export type RoutePath =
+  | '/'
+  | '/demo'
+  | '/services'
+  | `/services/${string}`
+  | '/check-booking'
+  | '/contact'
+  | '/admin'
+  | `/pay/${string}`;
 
 export type AppointmentStatus =
   | 'Pending Payment'
@@ -30,9 +38,11 @@ export type WorkflowNodeKey =
 
 export interface ServiceItem {
   id: string;
+  slug: string;
   name: string;
   category: 'Clinic' | 'Salon';
   description: string;
+  benefits?: string[];
   durationMins: number;
   price: number;
   currency: string;
@@ -65,7 +75,7 @@ export interface Appointment {
   durationMins: number;
   price: number;
   status: AppointmentStatus;
-  source: 'Live Call Demo' | 'Live Chat' | 'Manual CRM' | 'Phone AI';
+  source: 'Live Call Demo' | 'Live Chat' | 'Manual CRM' | 'Phone AI' | 'Google Sheets';
   languageMode?: CallLanguageMode;
   sheetSyncStatus: SheetSyncStatus;
   sheetSyncMessage?: string;

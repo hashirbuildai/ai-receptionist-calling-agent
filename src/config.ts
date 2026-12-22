@@ -1,7 +1,6 @@
 /**
- * Central configuration for NoorDesk AI Receptionist.
- * Replace SHEETS_WEBAPP_URL and GOOGLE_SHEET_URL with your live Google Sheets
- * Apps Script deployment URL and spreadsheet link when ready.
+ * Central configuration for Noor Salon & Studio (powered by NoorDesk AI).
+ * Do not remove or overwrite SHEETS_WEBAPP_URL or GOOGLE_SHEET_URL.
  */
 
 export const SHEETS_WEBAPP_URL =
@@ -11,12 +10,20 @@ export const GOOGLE_SHEET_URL =
 
 export const ADMIN_PASSWORD = 'admin123';
 
+export type VoiceProvider = 'browser' | 'elevenlabs' | 'openai';
+export const VOICE_PROVIDER: VoiceProvider = 'elevenlabs';
+export const VOICE_API_KEY = 'sk_48a1d2c9ddf2ab0ef2fb6c6d0ef6b3b8c7f7a0aeb0eef9035';
+export const ELEVENLABS_MODEL = 'eleven_flash_v2_5';
+export const ELEVENLABS_VOICE_ID = 'EXAVITQu4vr4xnSDxMaL';
+export const ELEVENLABS_VOICE_NAME = 'Sarah';
+
 export const BUSINESS_INFO = {
-  name: 'NoorDesk',
-  clinicExampleName: 'Noor Clinic & Studio',
+  name: 'Noor Salon & Studio',
+  poweredBy: 'NoorDesk AI',
+  clinicExampleName: 'Noor Salon & Studio',
   phoneDisplay: '+92 300 482 1900',
   whatsappNumber: '923004821900',
-  email: 'hello@noordesk.example',
+  email: 'hello@noorsalon.example',
   address: '42 Main Boulevard, Gulberg III, Lahore',
   hours: 'Mon – Sun, 9:00 AM – 9:00 PM',
   aiHours: 'AI Receptionist answers 24/7',
@@ -39,17 +46,18 @@ export const APPS_SCRIPT_TEMPLATE = `function doPost(e) {
         "Service", "Date", "Time", "Price", "Status", "Language", "Source"
       ]);
     }
-    var data = JSON.parse(e.postData.contents);
+    var payload = JSON.parse(e.postData.contents);
+    var data = payload.data || payload;
     sheet.appendRow([
       data.bookingId || "",
       data.createdAt || new Date().toISOString(),
-      data.customerName || "",
+      data.customerName || data.name || "",
       data.phone || "",
-      data.serviceName || "",
+      data.service || data.serviceName || "",
       data.date || "",
       data.time || "",
-      data.price || 0,
-      data.status || "confirmed",
+      data.amount || data.price || 0,
+      data.status || "Pending Payment",
       data.language || "English + Roman Urdu",
       data.source || "Live Call Demo"
     ]);

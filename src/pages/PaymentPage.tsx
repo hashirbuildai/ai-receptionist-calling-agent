@@ -702,7 +702,7 @@ export function PaymentPage({ bookingId, store, onNavigate }: PaymentPageProps) 
                   onClick={() => onNavigate('/demo')}
                   className="min-h-[44px] w-full rounded-xl text-sm font-medium text-neutral-600 hover:text-neutral-900 cursor-pointer"
                 >
-                  Cancel &amp; Pay Later
+                  Cancel
                 </button>
               </form>
             </section>

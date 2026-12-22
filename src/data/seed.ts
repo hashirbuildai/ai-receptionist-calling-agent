@@ -36,11 +36,19 @@ export function formatCurrency(amount: number): string {
   return `$${amount.toLocaleString('en-US')}`;
 }
 
+export function slugifyServiceName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/&/g, ' ')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
 export function normalizeStatus(raw: string): AppointmentStatus {
   const lower = (raw || '').toLowerCase().trim();
   if (lower === 'pending payment' || lower === 'pending') return 'Pending Payment';
-  if (lower === 'confirmed') return 'Confirmed';
-  if (lower === 'completed') return 'Completed';
+  if (lower === 'confirmed' || lower === 'paid') return 'Confirmed';
+  if (lower === 'completed' || lower === 'done') return 'Completed';
   if (lower === 'cancelled' || lower === 'canceled') return 'Cancelled';
   if (lower === 'no-show' || lower === 'no show') return 'No-Show';
   return 'Pending Payment';
@@ -58,24 +66,18 @@ const DEFAULT_SLOTS = [
 
 export const SEED_SERVICES: ServiceItem[] = [
   {
-    id: 'srv-checkup',
-    name: 'General Checkup',
-    category: 'Clinic',
-    description:
-      'Complete skin, health, or dental screening with personalized care notes and follow-up plan.',
-    durationMins: 30,
-    price: 45,
-    currency: 'USD',
-    availableSlots: ['10:00 AM', '11:30 AM', '01:00 PM', '02:30 PM', '04:00 PM', '05:30 PM'],
-    active: true,
-    imageUrl: MEDIA_ASSETS.clinicConsult,
-  },
-  {
     id: 'srv-facial',
+    slug: 'signature-facial',
     name: 'Signature Facial',
     category: 'Salon',
     description:
-      'Deep pore cleansing, gentle hydration mask, and calming facial massage tailored to your skin.',
+      'Deep pore cleansing, gentle exfoliation, hydration mask, and calming massage tailored to your skin type for an instant, healthy glow.',
+    benefits: [
+      'Unclogs pores and removes dull surface build-up',
+      'Deeply hydrates dry and tired skin',
+      'Includes soothing neck and shoulder massage',
+      'Zero redness or downtime — ready for events',
+    ],
     durationMins: 60,
     price: 85,
     currency: 'USD',
@@ -85,10 +87,17 @@ export const SEED_SERVICES: ServiceItem[] = [
   },
   {
     id: 'srv-haircut',
+    slug: 'haircut',
     name: 'Haircut & Styling',
     category: 'Salon',
     description:
-      'Wash, precision cut, and blow-dry styling with our senior stylist. Suitable for all hair types.',
+      'Relaxing wash, precision layered or classic cut, and sleek blow-dry styling with our senior stylist.',
+    benefits: [
+      'Face-framing consultation before cutting',
+      'Salon shampoo and nourishing conditioner',
+      'Professional blow-dry and finish styling',
+      'Easy maintenance tips for home care',
+    ],
     durationMins: 45,
     price: 55,
     currency: 'USD',
@@ -97,43 +106,124 @@ export const SEED_SERVICES: ServiceItem[] = [
     imageUrl: MEDIA_ASSETS.salonStudio,
   },
   {
-    id: 'srv-consultation',
-    name: 'Private Consultation',
-    category: 'Clinic',
+    id: 'srv-hair-color',
+    slug: 'hair-color',
+    name: 'Hair Color & Highlights',
+    category: 'Salon',
     description:
-      'One-on-one session with our specialist to review concerns, treatment options, and exact costs.',
-    durationMins: 30,
-    price: 35,
+      'Rich ammonia-free global color, balayage, or dimensional highlights customized to match your natural skin undertone.',
+    benefits: [
+      'Low-damage salon color formulas',
+      'Custom shade matching with color specialist',
+      'Bond-protecting shine gloss finish',
+      'Long-lasting fade-resistant tones',
+    ],
+    durationMins: 90,
+    price: 110,
     currency: 'USD',
-    availableSlots: ['10:30 AM', '12:00 PM', '02:30 PM', '04:00 PM', '05:30 PM', '07:00 PM'],
+    availableSlots: ['10:30 AM', '01:00 PM', '03:30 PM', '05:30 PM'],
     active: true,
-    imageUrl: MEDIA_ASSETS.heroReception,
+    imageUrl: MEDIA_ASSETS.salonStudio,
   },
   {
-    id: 'srv-hydraglow',
-    name: 'HydraGlow Facial',
-    category: 'Clinic',
+    id: 'srv-manicure-pedicure',
+    slug: 'manicure-pedicure',
+    name: 'Manicure & Pedicure',
+    category: 'Salon',
     description:
-      'Clinical exfoliation and serum infusion designed to restore brightness with zero downtime.',
+      'Warm soak, gentle cuticle care, sugar scrub exfoliation, hydrating mask, massage, and clean polish or glossy natural buff.',
+    benefits: [
+      'Deep cleansing soak with botanical oils',
+      'Softens heels, rough skin, and cuticles',
+      'Relaxing hand and foot circulation massage',
+      'Choice of classic polish or matte/gloss buff',
+    ],
     durationMins: 60,
-    price: 120,
+    price: 45,
     currency: 'USD',
-    availableSlots: ['11:00 AM', '01:00 PM', '03:00 PM', '05:00 PM'],
+    availableSlots: ['10:00 AM', '11:30 AM', '02:00 PM', '04:00 PM', '06:00 PM'],
     active: true,
     imageUrl: MEDIA_ASSETS.facialSuite,
   },
   {
-    id: 'srv-beard-trim',
-    name: 'Grooming & Hair Spa',
+    id: 'srv-bridal-makeup',
+    slug: 'bridal-makeup',
+    name: 'Bridal Makeup',
     category: 'Salon',
     description:
-      'Conditioning scalp treatment, clean trim, and warm towel finish for a refreshed look.',
+      'Luxury HD bridal glam with skin prep, long-wear base, customized eye artistry, lash placement, and dupatta/hair setting.',
+    benefits: [
+      'Full skin hydration prep for smooth camera finish',
+      'Sweat-resistant, all-night long-wear base',
+      'Custom traditional, soft glam, or nikah look',
+      'Complimentary pre-event shade consultation',
+    ],
+    durationMins: 120,
+    price: 220,
+    currency: 'USD',
+    availableSlots: ['11:00 AM', '02:00 PM', '05:00 PM'],
+    active: true,
+    imageUrl: MEDIA_ASSETS.heroReception,
+  },
+  {
+    id: 'srv-beard-trim',
+    slug: 'hair-spa',
+    name: 'Hair Spa & Repair',
+    category: 'Salon',
+    description:
+      'Deep-conditioning keratin mask, steam therapy, nourishing scalp massage, and silky blow-dry to revive dry or frizzy hair.',
+    benefits: [
+      'Restores softness and natural shine',
+      'Reduces frizz, dryness, and breakage',
+      'Relieves scalp tension with steam massage',
+      'Ideal recovery treatment after coloring',
+    ],
     durationMins: 45,
     price: 50,
     currency: 'USD',
     availableSlots: ['11:30 AM', '01:30 PM', '03:30 PM', '05:30 PM', '07:00 PM'],
     active: true,
     imageUrl: MEDIA_ASSETS.salonStudio,
+  },
+  {
+    id: 'srv-checkup',
+    slug: 'general-checkup',
+    name: 'General Checkup',
+    category: 'Clinic',
+    description:
+      'Complete skin, scalp, and aesthetic wellness screening with clear treatment notes and personalized care guidance.',
+    benefits: [
+      'Detailed skin and scalp condition check',
+      'Honest advice on what your skin actually needs',
+      'Clear written home-care routine',
+      'Zero pressure — straightforward care plan',
+    ],
+    durationMins: 30,
+    price: 45,
+    currency: 'USD',
+    availableSlots: ['10:00 AM', '11:30 AM', '01:00 PM', '02:30 PM', '04:00 PM', '05:30 PM'],
+    active: true,
+    imageUrl: MEDIA_ASSETS.clinicConsult,
+  },
+  {
+    id: 'srv-consultation',
+    slug: 'consultation',
+    name: 'Private Consultation',
+    category: 'Clinic',
+    description:
+      'One-on-one session with our senior specialist to discuss bridal prep, skincare goals, hair repair, timings, and exact costs.',
+    benefits: [
+      'Private, unhurried 30-minute discussion',
+      'Exact price and session timeline breakdown',
+      'Tailored bridal or monthly care calendar',
+      'Direct Q&A about products and sensitivities',
+    ],
+    durationMins: 30,
+    price: 35,
+    currency: 'USD',
+    availableSlots: ['10:30 AM', '12:00 PM', '02:30 PM', '04:00 PM', '05:30 PM', '07:00 PM'],
+    active: true,
+    imageUrl: MEDIA_ASSETS.heroReception,
   },
 ];
 
@@ -279,12 +369,12 @@ export const SEED_APPOINTMENTS: Appointment[] = [
     customerId: 'cust-5',
     customerName: 'Zainab Raza',
     phone: '+92 345 612 9045',
-    serviceId: 'srv-hydraglow',
-    serviceName: 'HydraGlow Facial',
+    serviceId: 'srv-hair-color',
+    serviceName: 'Hair Color & Highlights',
     date: getOffsetDateISO(1),
-    time: '03:00 PM',
-    durationMins: 60,
-    price: 120,
+    time: '03:30 PM',
+    durationMins: 90,
+    price: 110,
     status: 'Confirmed',
     source: 'Phone AI',
     languageMode: 'english',
@@ -298,7 +388,7 @@ export const SEED_APPOINTMENTS: Appointment[] = [
     customerName: 'Omar Siddiqui',
     phone: '+92 312 889 4510',
     serviceId: 'srv-beard-trim',
-    serviceName: 'Grooming & Hair Spa',
+    serviceName: 'Hair Spa & Repair',
     date: getOffsetDateISO(2),
     time: '05:30 PM',
     durationMins: 45,
@@ -385,10 +475,10 @@ export const SEED_PAYMENTS: PaymentRecord[] = [
     bookingId: 'ND-4805',
     customerName: 'Zainab Raza',
     phone: '+92 345 612 9045',
-    serviceName: 'HydraGlow Facial',
-    serviceTotalPkr: getServiceTotalPkr(120),
+    serviceName: 'Hair Color & Highlights',
+    serviceTotalPkr: getServiceTotalPkr(110),
     amountPaidPkr: ADVANCE_AMOUNT_PKR,
-    pendingAmountPkr: getServiceTotalPkr(120) - ADVANCE_AMOUNT_PKR,
+    pendingAmountPkr: getServiceTotalPkr(110) - ADVANCE_AMOUNT_PKR,
     method: 'Debit/Credit Card',
     txnId: 'JC-3749',
     status: 'Paid',
@@ -416,7 +506,7 @@ export const SEED_PAYMENTS: PaymentRecord[] = [
     bookingId: 'ND-4806',
     customerName: 'Omar Siddiqui',
     phone: '+92 312 889 4510',
-    serviceName: 'Grooming & Hair Spa',
+    serviceName: 'Hair Spa & Repair',
     serviceTotalPkr: getServiceTotalPkr(50),
     amountPaidPkr: 0,
     pendingAmountPkr: ADVANCE_AMOUNT_PKR,
@@ -440,7 +530,7 @@ export const SEED_CALL_LOGS: CallLog[] = [
     languageMode: 'bilingual',
     sheetSyncStatus: 'local_only',
     transcript: [
-      { id: 'm1', sender: 'ai', text: 'Assalam-o-Alaikum! Welcome to Noor Clinic & Studio. How can I help you book today?', timestamp: '03:15 PM' },
+      { id: 'm1', sender: 'ai', text: 'Assalam-o-Alaikum! Welcome to Noor Salon & Studio. How can I help you book today?', timestamp: '03:15 PM' },
       { id: 'm2', sender: 'customer', text: 'Mujhe aaj facial karwana hai.', timestamp: '03:15 PM' },
       { id: 'm3', sender: 'ai', text: 'Sure! For Signature Facial today, we have 05:00 PM and 06:30 PM available. Which slot suits you?', timestamp: '03:16 PM' },
       { id: 'm4', sender: 'customer', text: '5 PM book kar dein please.', timestamp: '03:16 PM' },
@@ -477,7 +567,7 @@ export const SEED_CALL_LOGS: CallLog[] = [
     languageMode: 'bilingual',
     sheetSyncStatus: 'local_only',
     transcript: [
-      { id: 'm9', sender: 'ai', text: 'Hello! Thanks for calling Noor Clinic & Studio. Which service do you need?', timestamp: '06:40 PM' },
+      { id: 'm9', sender: 'ai', text: 'Hello! Thanks for calling Noor Salon & Studio. Which service do you need?', timestamp: '06:40 PM' },
       { id: 'm10', sender: 'customer', text: 'General checkup tomorrow morning.', timestamp: '06:40 PM' },
       { id: 'm11', sender: 'ai', text: 'Created ND-4804 as Pending Payment for tomorrow at 10:00 AM. Please pay Rs 500 advance to confirm.', timestamp: '06:41 PM' },
     ],
@@ -488,14 +578,14 @@ export const SEED_CALL_LOGS: CallLog[] = [
     bookingId: 'ND-4805',
     callerName: 'Zainab Raza',
     callerPhone: '+92 345 612 9045',
-    serviceRequested: 'HydraGlow Facial',
+    serviceRequested: 'Hair Color & Highlights',
     durationSeconds: 68,
     outcome: 'Booked',
     languageMode: 'english',
     sheetSyncStatus: 'local_only',
     transcript: [
       { id: 'm12', sender: 'ai', text: 'Good afternoon! How may I assist you today?', timestamp: '12:12 PM' },
-      { id: 'm13', sender: 'customer', text: 'I want to book HydraGlow Facial tomorrow at 3 PM.', timestamp: '12:13 PM' },
+      { id: 'm13', sender: 'customer', text: 'I want to book Hair Color tomorrow at 3:30 PM.', timestamp: '12:13 PM' },
       { id: 'm14', sender: 'ai', text: 'All set! Booking ID ND-4805 is confirmed.', timestamp: '12:13 PM' },
     ],
     createdAt: new Date(Date.now() - 1000 * 60 * 60 * 20).toISOString(),
@@ -510,9 +600,9 @@ export const SEED_CALL_LOGS: CallLog[] = [
     languageMode: 'bilingual',
     sheetSyncStatus: 'local_only',
     transcript: [
-      { id: 'm15', sender: 'ai', text: 'Assalam-o-Alaikum! Welcome to Noor Clinic & Studio.', timestamp: '09:05 AM' },
+      { id: 'm15', sender: 'ai', text: 'Assalam-o-Alaikum! Welcome to Noor Salon & Studio.', timestamp: '09:05 AM' },
       { id: 'm16', sender: 'customer', text: 'Facial ki timing aur price kya hai?', timestamp: '09:05 AM' },
-      { id: 'm17', sender: 'ai', text: 'Signature Facial is $85 (Rs 8,500) for 60 minutes. Open daily from 9 AM to 9 PM.', timestamp: '09:06 AM' },
+      { id: 'm17', sender: 'ai', text: 'Signature Facial is Rs 8,500 for 60 minutes. Open daily from 9 AM to 9 PM.', timestamp: '09:06 AM' },
     ],
     createdAt: new Date(Date.now() - 1000 * 60 * 60 * 32).toISOString(),
   },
@@ -521,16 +611,16 @@ export const SEED_CALL_LOGS: CallLog[] = [
     bookingId: 'ND-4806',
     callerName: 'Omar Siddiqui',
     callerPhone: '+92 312 889 4510',
-    serviceRequested: 'Grooming & Hair Spa',
+    serviceRequested: 'Hair Spa & Repair',
     durationSeconds: 91,
     outcome: 'Pending Payment',
-    reminderNote: 'Follow-up reminder: Caller selected Pay Later during live call.',
+    reminderNote: 'Follow-up reminder: Call ended before Rs 500 advance deposit.',
     languageMode: 'bilingual',
     sheetSyncStatus: 'local_only',
     transcript: [
       { id: 'm18', sender: 'ai', text: 'Assalam-o-Alaikum! How can I help you today?', timestamp: '04:10 PM' },
       { id: 'm19', sender: 'customer', text: 'Hair spa book karna hai 2 din baad.', timestamp: '04:11 PM' },
-      { id: 'm20', sender: 'ai', text: 'Booking ND-4806 saved as Pending Payment at 05:30 PM. Kindly pay Rs 500 advance via JazzCash to confirm.', timestamp: '04:11 PM' },
+      { id: 'm20', sender: 'ai', text: 'Booking ND-4806 saved as Pending Payment at 05:30 PM. Please pay Rs 500 advance via JazzCash to confirm.', timestamp: '04:11 PM' },
     ],
     createdAt: new Date(Date.now() - 1000 * 60 * 60 * 26).toISOString(),
   },
