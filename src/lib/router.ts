@@ -1,38 +1,51 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { RoutePath } from '../types';
 
-const VALID_ROUTES: RoutePath[] = ['/', '/demo', '/services', '/contact', '/admin'];
+const STATIC_ROUTES: RoutePath[] = ['/', '/demo', '/services', '/contact', '/admin'];
 
-function normalizePath(rawPath: string): RoutePath {
+function normalizePath(rawPath: string): { path: RoutePath; payBookingId: string | null } {
   const cleaned = rawPath.replace(/\/+$/, '') || '/';
-  if (VALID_ROUTES.includes(cleaned as RoutePath)) {
-    return cleaned as RoutePath;
+  if (cleaned.startsWith('/pay/')) {
+    const id = decodeURIComponent(cleaned.slice('/pay/'.length)).trim();
+    if (id) {
+      return { path: `/pay/${id}` as RoutePath, payBookingId: id };
+    }
   }
-  return '/';
+  if (STATIC_ROUTES.includes(cleaned as RoutePath)) {
+    return { path: cleaned as RoutePath, payBookingId: null };
+  }
+  return { path: '/', payBookingId: null };
 }
 
 export function useRouter() {
-  const [path, setPath] = useState<RoutePath>(() =>
-    typeof window !== 'undefined' ? normalizePath(window.location.pathname) : '/'
+  const [routeState, setRouteState] = useState<{ path: RoutePath; payBookingId: string | null }>(
+    () =>
+      typeof window !== 'undefined'
+        ? normalizePath(window.location.pathname)
+        : { path: '/', payBookingId: null }
   );
 
   useEffect(() => {
     const handlePopState = () => {
-      setPath(normalizePath(window.location.pathname));
+      setRouteState(normalizePath(window.location.pathname));
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  const navigate = useCallback((to: RoutePath) => {
+  const navigate = useCallback((to: RoutePath | string) => {
     if (typeof window === 'undefined') return;
     const next = normalizePath(to);
-    if (window.location.pathname !== next) {
-      window.history.pushState({}, '', next);
+    if (window.location.pathname !== next.path) {
+      window.history.pushState({}, '', next.path);
     }
-    setPath(next);
+    setRouteState(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  return { path, navigate };
+  return {
+    path: routeState.path,
+    payBookingId: routeState.payBookingId,
+    navigate,
+  };
 }

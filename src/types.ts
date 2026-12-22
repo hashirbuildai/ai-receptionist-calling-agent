@@ -1,6 +1,19 @@
-export type RoutePath = '/' | '/demo' | '/services' | '/contact' | '/admin';
+export type RoutePath = '/' | '/demo' | '/services' | '/contact' | '/admin' | `/pay/${string}`;
 
-export type AppointmentStatus = 'confirmed' | 'completed' | 'cancelled' | 'no-show';
+export type AppointmentStatus =
+  | 'Pending Payment'
+  | 'Confirmed'
+  | 'Completed'
+  | 'Cancelled'
+  | 'No-Show';
+
+export type PaymentMethod =
+  | 'JazzCash Mobile Account'
+  | 'Debit/Credit Card'
+  | 'Bank Transfer'
+  | 'Easypaisa';
+
+export type PaymentStatus = 'Paid' | 'Pending' | 'Failed';
 
 export type SheetSyncStatus = 'synced' | 'not_configured' | 'failed' | 'local_only';
 
@@ -52,10 +65,27 @@ export interface Appointment {
   durationMins: number;
   price: number;
   status: AppointmentStatus;
-  source: 'Live Call Demo' | 'Manual CRM' | 'Phone AI';
+  source: 'Live Call Demo' | 'Live Chat' | 'Manual CRM' | 'Phone AI';
   languageMode?: CallLanguageMode;
   sheetSyncStatus: SheetSyncStatus;
   sheetSyncMessage?: string;
+  createdAt: string;
+}
+
+export interface PaymentRecord {
+  id: string;
+  bookingId: string;
+  customerName: string;
+  phone: string;
+  serviceName: string;
+  serviceTotalPkr: number;
+  amountPaidPkr: number;
+  pendingAmountPkr: number;
+  method: PaymentMethod | 'Unpaid';
+  txnId: string;
+  status: PaymentStatus;
+  accountMasked?: string;
+  sheetSyncStatus: SheetSyncStatus;
   createdAt: string;
 }
 
@@ -73,7 +103,8 @@ export interface CallLog {
   callerPhone: string;
   serviceRequested?: string;
   durationSeconds: number;
-  outcome: 'Booked' | 'Ended Early' | 'Inquiry';
+  outcome: 'Booked' | 'Pending Payment' | 'Cancelled' | 'Ended Early' | 'Inquiry';
+  reminderNote?: string;
   languageMode: CallLanguageMode;
   sheetSyncStatus: SheetSyncStatus;
   transcript: TranscriptMessage[];

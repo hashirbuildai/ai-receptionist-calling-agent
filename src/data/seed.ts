@@ -1,5 +1,13 @@
 import { MEDIA_ASSETS } from '../config';
-import type { Appointment, CallLog, Customer, ServiceItem } from '../types';
+import { ADVANCE_AMOUNT_PKR, getServiceTotalPkr } from '../lib/jazzcash';
+import type {
+  Appointment,
+  AppointmentStatus,
+  CallLog,
+  Customer,
+  PaymentRecord,
+  ServiceItem,
+} from '../types';
 
 export function getOffsetDateISO(dayOffset: number): string {
   const date = new Date();
@@ -26,6 +34,16 @@ export function formatReadableDate(isoDate: string): string {
 
 export function formatCurrency(amount: number): string {
   return `$${amount.toLocaleString('en-US')}`;
+}
+
+export function normalizeStatus(raw: string): AppointmentStatus {
+  const lower = (raw || '').toLowerCase().trim();
+  if (lower === 'pending payment' || lower === 'pending') return 'Pending Payment';
+  if (lower === 'confirmed') return 'Confirmed';
+  if (lower === 'completed') return 'Completed';
+  if (lower === 'cancelled' || lower === 'canceled') return 'Cancelled';
+  if (lower === 'no-show' || lower === 'no show') return 'No-Show';
+  return 'Pending Payment';
 }
 
 const DEFAULT_SLOTS = [
@@ -195,7 +213,7 @@ export const SEED_APPOINTMENTS: Appointment[] = [
     time: '05:00 PM',
     durationMins: 60,
     price: 85,
-    status: 'confirmed',
+    status: 'Confirmed',
     source: 'Phone AI',
     languageMode: 'bilingual',
     sheetSyncStatus: 'local_only',
@@ -213,7 +231,7 @@ export const SEED_APPOINTMENTS: Appointment[] = [
     time: '02:30 PM',
     durationMins: 45,
     price: 55,
-    status: 'completed',
+    status: 'Completed',
     source: 'Phone AI',
     languageMode: 'roman_urdu',
     sheetSyncStatus: 'local_only',
@@ -231,7 +249,7 @@ export const SEED_APPOINTMENTS: Appointment[] = [
     time: '11:30 AM',
     durationMins: 30,
     price: 45,
-    status: 'completed',
+    status: 'Completed',
     source: 'Manual CRM',
     languageMode: 'english',
     sheetSyncStatus: 'local_only',
@@ -249,7 +267,7 @@ export const SEED_APPOINTMENTS: Appointment[] = [
     time: '10:00 AM',
     durationMins: 30,
     price: 45,
-    status: 'confirmed',
+    status: 'Pending Payment',
     source: 'Phone AI',
     languageMode: 'bilingual',
     sheetSyncStatus: 'local_only',
@@ -267,7 +285,7 @@ export const SEED_APPOINTMENTS: Appointment[] = [
     time: '03:00 PM',
     durationMins: 60,
     price: 120,
-    status: 'confirmed',
+    status: 'Confirmed',
     source: 'Phone AI',
     languageMode: 'english',
     sheetSyncStatus: 'local_only',
@@ -285,7 +303,7 @@ export const SEED_APPOINTMENTS: Appointment[] = [
     time: '05:30 PM',
     durationMins: 45,
     price: 50,
-    status: 'confirmed',
+    status: 'Pending Payment',
     source: 'Live Call Demo',
     languageMode: 'bilingual',
     sheetSyncStatus: 'local_only',
@@ -303,7 +321,7 @@ export const SEED_APPOINTMENTS: Appointment[] = [
     time: '04:00 PM',
     durationMins: 30,
     price: 35,
-    status: 'no-show',
+    status: 'No-Show',
     source: 'Phone AI',
     languageMode: 'bilingual',
     sheetSyncStatus: 'local_only',
@@ -321,11 +339,92 @@ export const SEED_APPOINTMENTS: Appointment[] = [
     time: '02:00 PM',
     durationMins: 60,
     price: 85,
-    status: 'cancelled',
+    status: 'Cancelled',
     source: 'Phone AI',
     languageMode: 'english',
     sheetSyncStatus: 'local_only',
     createdAt: new Date(Date.now() - 1000 * 60 * 60 * 68).toISOString(),
+  },
+];
+
+export const SEED_PAYMENTS: PaymentRecord[] = [
+  {
+    id: 'pay-1',
+    bookingId: 'ND-4801',
+    customerName: 'Ayesha Khan',
+    phone: '+92 300 412 8891',
+    serviceName: 'Signature Facial',
+    serviceTotalPkr: getServiceTotalPkr(85),
+    amountPaidPkr: ADVANCE_AMOUNT_PKR,
+    pendingAmountPkr: getServiceTotalPkr(85) - ADVANCE_AMOUNT_PKR,
+    method: 'JazzCash Mobile Account',
+    txnId: 'JC-3902',
+    status: 'Paid',
+    accountMasked: '0300••••891',
+    sheetSyncStatus: 'local_only',
+    createdAt: new Date(Date.now() - 1000 * 60 * 92).toISOString(),
+  },
+  {
+    id: 'pay-2',
+    bookingId: 'ND-4802',
+    customerName: 'Hamza Tariq',
+    phone: '+92 321 554 2093',
+    serviceName: 'Haircut & Styling',
+    serviceTotalPkr: getServiceTotalPkr(55),
+    amountPaidPkr: ADVANCE_AMOUNT_PKR,
+    pendingAmountPkr: getServiceTotalPkr(55) - ADVANCE_AMOUNT_PKR,
+    method: 'Easypaisa',
+    txnId: 'JC-3814',
+    status: 'Paid',
+    accountMasked: '0321••••093',
+    sheetSyncStatus: 'local_only',
+    createdAt: new Date(Date.now() - 1000 * 60 * 235).toISOString(),
+  },
+  {
+    id: 'pay-3',
+    bookingId: 'ND-4805',
+    customerName: 'Zainab Raza',
+    phone: '+92 345 612 9045',
+    serviceName: 'HydraGlow Facial',
+    serviceTotalPkr: getServiceTotalPkr(120),
+    amountPaidPkr: ADVANCE_AMOUNT_PKR,
+    pendingAmountPkr: getServiceTotalPkr(120) - ADVANCE_AMOUNT_PKR,
+    method: 'Debit/Credit Card',
+    txnId: 'JC-3749',
+    status: 'Paid',
+    accountMasked: '•••• 4242',
+    sheetSyncStatus: 'local_only',
+    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 19).toISOString(),
+  },
+  {
+    id: 'pay-4',
+    bookingId: 'ND-4804',
+    customerName: 'Bilal Ahmed',
+    phone: '+92 301 776 3408',
+    serviceName: 'General Checkup',
+    serviceTotalPkr: getServiceTotalPkr(45),
+    amountPaidPkr: 0,
+    pendingAmountPkr: ADVANCE_AMOUNT_PKR,
+    method: 'Unpaid',
+    txnId: 'PENDING',
+    status: 'Pending',
+    sheetSyncStatus: 'local_only',
+    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 14).toISOString(),
+  },
+  {
+    id: 'pay-5',
+    bookingId: 'ND-4806',
+    customerName: 'Omar Siddiqui',
+    phone: '+92 312 889 4510',
+    serviceName: 'Grooming & Hair Spa',
+    serviceTotalPkr: getServiceTotalPkr(50),
+    amountPaidPkr: 0,
+    pendingAmountPkr: ADVANCE_AMOUNT_PKR,
+    method: 'Unpaid',
+    txnId: 'PENDING',
+    status: 'Pending',
+    sheetSyncStatus: 'local_only',
+    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 26).toISOString(),
   },
 ];
 
@@ -373,13 +472,14 @@ export const SEED_CALL_LOGS: CallLog[] = [
     callerPhone: '+92 301 776 3408',
     serviceRequested: 'General Checkup',
     durationSeconds: 82,
-    outcome: 'Booked',
+    outcome: 'Pending Payment',
+    reminderNote: 'Follow-up reminder: Rs 500 advance deposit pending via JazzCash.',
     languageMode: 'bilingual',
     sheetSyncStatus: 'local_only',
     transcript: [
       { id: 'm9', sender: 'ai', text: 'Hello! Thanks for calling Noor Clinic & Studio. Which service do you need?', timestamp: '06:40 PM' },
       { id: 'm10', sender: 'customer', text: 'General checkup tomorrow morning.', timestamp: '06:40 PM' },
-      { id: 'm11', sender: 'ai', text: 'Booked ND-4804 for tomorrow at 10:00 AM. See you then!', timestamp: '06:41 PM' },
+      { id: 'm11', sender: 'ai', text: 'Created ND-4804 as Pending Payment for tomorrow at 10:00 AM. Please pay Rs 500 advance to confirm.', timestamp: '06:41 PM' },
     ],
     createdAt: new Date(Date.now() - 1000 * 60 * 60 * 14).toISOString(),
   },
@@ -412,7 +512,7 @@ export const SEED_CALL_LOGS: CallLog[] = [
     transcript: [
       { id: 'm15', sender: 'ai', text: 'Assalam-o-Alaikum! Welcome to Noor Clinic & Studio.', timestamp: '09:05 AM' },
       { id: 'm16', sender: 'customer', text: 'Facial ki timing aur price kya hai?', timestamp: '09:05 AM' },
-      { id: 'm17', sender: 'ai', text: 'Signature Facial is $85 for 60 minutes. Open daily from 9 AM to 9 PM.', timestamp: '09:06 AM' },
+      { id: 'm17', sender: 'ai', text: 'Signature Facial is $85 (Rs 8,500) for 60 minutes. Open daily from 9 AM to 9 PM.', timestamp: '09:06 AM' },
     ],
     createdAt: new Date(Date.now() - 1000 * 60 * 60 * 32).toISOString(),
   },
@@ -423,13 +523,14 @@ export const SEED_CALL_LOGS: CallLog[] = [
     callerPhone: '+92 312 889 4510',
     serviceRequested: 'Grooming & Hair Spa',
     durationSeconds: 91,
-    outcome: 'Booked',
+    outcome: 'Pending Payment',
+    reminderNote: 'Follow-up reminder: Caller selected Pay Later during live call.',
     languageMode: 'bilingual',
     sheetSyncStatus: 'local_only',
     transcript: [
       { id: 'm18', sender: 'ai', text: 'Assalam-o-Alaikum! How can I help you today?', timestamp: '04:10 PM' },
       { id: 'm19', sender: 'customer', text: 'Hair spa book karna hai 2 din baad.', timestamp: '04:11 PM' },
-      { id: 'm20', sender: 'ai', text: 'Confirmed! Booking ID ND-4806 at 05:30 PM.', timestamp: '04:11 PM' },
+      { id: 'm20', sender: 'ai', text: 'Booking ND-4806 saved as Pending Payment at 05:30 PM. Kindly pay Rs 500 advance via JazzCash to confirm.', timestamp: '04:11 PM' },
     ],
     createdAt: new Date(Date.now() - 1000 * 60 * 60 * 26).toISOString(),
   },

@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  CreditCard,
   ExternalLink,
   Eye,
   EyeOff,
@@ -18,53 +19,43 @@ import {
 } from 'lucide-react';
 import { ADMIN_PASSWORD, APPS_SCRIPT_TEMPLATE, MEDIA_ASSETS } from '../config';
 import { formatCurrency, formatReadableDate, getOffsetDateISO } from '../data/seed';
+import { formatPkr } from '../lib/jazzcash';
 import type { CrmStore } from '../store/crmStore';
 import type {
   AppointmentStatus,
-  RoutePath,
-  ServiceItem,
   SheetSyncStatus,
+  ServiceItem,
 } from '../types';
 
 interface AdminPageProps {
   store: CrmStore;
-  onNavigate: (path: RoutePath) => void;
+  onNavigate: (path: string) => void;
 }
 
-type AdminTab = 'appointments' | 'customers' | 'calls' | 'services' | 'settings';
+type AdminTab = 'appointments' | 'payments' | 'customers' | 'calls' | 'services' | 'settings';
 
 const SESSION_KEY = 'noordesk_admin_auth_v1';
 
 const STATUS_OPTIONS: AppointmentStatus[] = [
-  'confirmed',
-  'completed',
-  'cancelled',
-  'no-show',
+  'Pending Payment',
+  'Confirmed',
+  'Completed',
+  'Cancelled',
+  'No-Show',
 ];
-
-function statusLabel(status: AppointmentStatus): string {
-  switch (status) {
-    case 'confirmed':
-      return 'Confirmed';
-    case 'completed':
-      return 'Completed';
-    case 'cancelled':
-      return 'Cancelled';
-    case 'no-show':
-      return 'No-Show';
-  }
-}
 
 function statusTextColor(status: AppointmentStatus): string {
   switch (status) {
-    case 'confirmed':
-      return 'text-teal-300';
-    case 'completed':
-      return 'text-emerald-300';
-    case 'cancelled':
-      return 'text-rose-300';
-    case 'no-show':
+    case 'Pending Payment':
       return 'text-amber-300';
+    case 'Confirmed':
+      return 'text-teal-300';
+    case 'Completed':
+      return 'text-emerald-300';
+    case 'Cancelled':
+      return 'text-rose-300';
+    case 'No-Show':
+      return 'text-slate-300';
   }
 }
 
@@ -103,12 +94,10 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
   const [toast, setToast] = useState<{ text: string; tone: 'teal' | 'amber' | 'rose' } | null>(null);
   const [expandedCallId, setExpandedCallId] = useState<string | null>(null);
 
-  // Service Editor State
   const [editingService, setEditingService] = useState<ServiceItem | null>(null);
   const [newSlotInput, setNewSlotInput] = useState('');
   const [serviceFormOpen, setServiceFormOpen] = useState(false);
 
-  // Settings State
   const [webAppUrlInput, setWebAppUrlInput] = useState(store.sheetSettings.webAppUrl);
   const [sheetUrlInput, setSheetUrlInput] = useState(store.sheetSettings.sheetUrl);
   const [copiedScript, setCopiedScript] = useState(false);
@@ -136,25 +125,31 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
     setAuthenticated(false);
   };
 
-  // Dashboard Metrics
   const todayISO = getOffsetDateISO(0);
   const stats = useMemo(() => {
     const todayBookings = store.appointments.filter(
-      (a) => a.date === todayISO && a.status !== 'cancelled'
+      (a) => a.date === todayISO && a.status !== 'Cancelled'
     ).length;
     const revenueEstimate = store.appointments
-      .filter((a) => a.status === 'confirmed' || a.status === 'completed')
+      .filter((a) => a.status === 'Confirmed' || a.status === 'Completed')
       .reduce((sum, a) => sum + Number(a.price || 0), 0);
+    const pendingPaymentsTotalPkr = store.payments
+      .filter((p) => p.status === 'Pending')
+      .reduce((sum, p) => sum + Number(p.pendingAmountPkr || 0), 0);
+    const paidAdvanceTotalPkr = store.payments
+      .filter((p) => p.status === 'Paid')
+      .reduce((sum, p) => sum + Number(p.amountPaidPkr || 0), 0);
 
     return {
       todayBookings,
       totalCustomers: store.customers.length,
       callsHandled: store.callLogs.length,
       revenueEstimate,
+      pendingPaymentsTotalPkr,
+      paidAdvanceTotalPkr,
     };
-  }, [store.appointments, store.callLogs.length, store.customers.length, todayISO]);
+  }, [store.appointments, store.callLogs.length, store.customers.length, store.payments, todayISO]);
 
-  // Filtered views
   const query = search.trim().toLowerCase();
 
   const filteredAppointments = useMemo(() => {
@@ -169,6 +164,18 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
       );
     });
   }, [query, statusFilter, store.appointments]);
+
+  const filteredPayments = useMemo(() => {
+    if (!query) return store.payments;
+    return store.payments.filter(
+      (p) =>
+        p.bookingId.toLowerCase().includes(query) ||
+        p.customerName.toLowerCase().includes(query) ||
+        p.phone.toLowerCase().includes(query) ||
+        p.txnId.toLowerCase().includes(query) ||
+        p.method.toLowerCase().includes(query)
+    );
+  }, [query, store.payments]);
 
   const filteredCustomers = useMemo(() => {
     if (!query) return store.customers;
@@ -187,7 +194,8 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
         c.callerName.toLowerCase().includes(query) ||
         c.callerPhone.toLowerCase().includes(query) ||
         (c.bookingId || '').toLowerCase().includes(query) ||
-        (c.serviceRequested || '').toLowerCase().includes(query)
+        (c.serviceRequested || '').toLowerCase().includes(query) ||
+        (c.reminderNote || '').toLowerCase().includes(query)
     );
   }, [query, store.callLogs]);
 
@@ -288,7 +296,6 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
     }
   };
 
-  // Password Gate
   if (!authenticated) {
     return (
       <div className="min-h-screen bg-[#080C10] text-slate-100 flex items-center justify-center px-4 py-12">
@@ -300,8 +307,8 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
             Owner CRM Login
           </h1>
           <p className="text-sm text-slate-400 mb-6">
-            Enter your admin password to view appointments, customers, call logs, and
-            service timings.
+            Enter your admin password to view appointments, payments, customers, call logs,
+            and service timings.
           </p>
 
           <form onSubmit={handleLogin} className="space-y-4">
@@ -357,7 +364,6 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
 
   return (
     <div className="min-h-screen bg-[#080C10] text-slate-100 overflow-x-hidden">
-      {/* Admin Top Header */}
       <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#080C10]/95 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -438,10 +444,10 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
           </div>
         )}
 
-        {/* Stats Row */}
+        {/* Stats Row including Pending Payments */}
         <section
           aria-label="Key metrics"
-          className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"
+          className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4"
         >
           <div className="rounded-2xl border border-white/[0.08] bg-[#0E141B] p-4 sm:p-5">
             <p className="text-xs sm:text-sm text-slate-400">Today Bookings</p>
@@ -462,6 +468,12 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
             </p>
           </div>
           <div className="rounded-2xl border border-white/[0.08] bg-[#0E141B] p-4 sm:p-5">
+            <p className="text-xs sm:text-sm text-slate-400">Pending Payments</p>
+            <p className="font-display text-2xl sm:text-3xl font-semibold text-amber-300 tabular-nums mt-1">
+              {formatPkr(stats.pendingPaymentsTotalPkr)}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-white/[0.08] bg-[#0E141B] p-4 sm:p-5 col-span-2 lg:col-span-1">
             <p className="text-xs sm:text-sm text-slate-400">Revenue Estimate</p>
             <p className="font-display text-2xl sm:text-3xl font-semibold text-[#D4AF37] tabular-nums mt-1">
               {formatCurrency(stats.revenueEstimate)}
@@ -469,7 +481,7 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
           </div>
         </section>
 
-        {/* Navigation Tabs + Search */}
+        {/* Tabs + Search */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div
             className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#0E141B] border border-white/[0.08]"
@@ -479,6 +491,7 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
             {(
               [
                 { id: 'appointments', label: `Appointments (${store.appointments.length})` },
+                { id: 'payments', label: `Payments (${store.payments.length})` },
                 { id: 'customers', label: `Customers (${store.customers.length})` },
                 { id: 'calls', label: `Call Logs (${store.callLogs.length})` },
                 { id: 'services', label: 'Services' },
@@ -505,7 +518,10 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
             ))}
           </div>
 
-          {(tab === 'appointments' || tab === 'customers' || tab === 'calls') && (
+          {(tab === 'appointments' ||
+            tab === 'payments' ||
+            tab === 'customers' ||
+            tab === 'calls') && (
             <div className="relative w-full lg:w-72">
               <Search
                 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -515,7 +531,7 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search name, phone, ID..."
+                placeholder="Search name, phone, ID, JC-..."
                 className="w-full min-h-[44px] pl-10 pr-4 rounded-xl bg-[#0E141B] border border-white/10 text-white placeholder:text-slate-500 text-base focus:border-teal-400 focus:outline-none"
               />
             </div>
@@ -537,7 +553,7 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                       : 'border-white/10 bg-[#0E141B] text-slate-300 hover:border-white/25'
                   }`}
                 >
-                  {status === 'all' ? 'All Statuses' : statusLabel(status)}
+                  {status === 'all' ? 'All Statuses' : status}
                 </button>
               ))}
             </div>
@@ -558,7 +574,6 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
               </div>
             ) : (
               <>
-                {/* Mobile stacked cards (prevents horizontal scroll on 320-430px) */}
                 <div className="md:hidden space-y-3">
                   {filteredAppointments.map((apt) => {
                     const sync = syncLabel(apt.sheetSyncStatus);
@@ -595,27 +610,36 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <select
                             aria-label={`Change status for ${apt.bookingId}`}
                             value={apt.status}
                             onChange={(e) => {
-                              store.updateAppointmentStatus(
-                                apt.id,
-                                e.target.value as AppointmentStatus
-                              );
-                              showToast(
-                                `${apt.bookingId} marked as ${statusLabel(e.target.value as AppointmentStatus)}.`
-                              );
+                              const nextStatus = e.target.value as AppointmentStatus;
+                              store.updateAppointmentStatus(apt.id, nextStatus);
+                              showToast(`${apt.bookingId} marked as ${nextStatus}.`);
                             }}
-                            className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#080C10] border border-white/15 text-white text-base"
+                            className={`flex-1 min-w-[140px] min-h-[44px] px-3 rounded-xl bg-[#080C10] border border-white/15 text-base font-medium ${statusTextColor(
+                              apt.status
+                            )}`}
                           >
                             {STATUS_OPTIONS.map((opt) => (
-                              <option key={opt} value={opt}>
-                                {statusLabel(opt)}
+                              <option key={opt} value={opt} className="text-white">
+                                {opt}
                               </option>
                             ))}
                           </select>
+
+                          {apt.status === 'Pending Payment' && (
+                            <button
+                              type="button"
+                              onClick={() => onNavigate(`/pay/${apt.bookingId}`)}
+                              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 rounded-xl bg-[#D4AF37] text-[#110E05] text-xs font-semibold cursor-pointer"
+                            >
+                              <CreditCard className="w-3.5 h-3.5" />
+                              <span>Pay</span>
+                            </button>
+                          )}
 
                           <button
                             type="button"
@@ -646,7 +670,6 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                   })}
                 </div>
 
-                {/* Desktop table */}
                 <div className="hidden md:block rounded-2xl border border-white/[0.08] bg-[#0E141B] overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
@@ -691,7 +714,9 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                               <td className="py-3 px-4 text-right font-mono-tabular text-white whitespace-nowrap">
                                 {formatCurrency(apt.price)}
                               </td>
-                              <td className={`py-3 px-4 text-xs font-medium whitespace-nowrap ${sync.color}`}>
+                              <td
+                                className={`py-3 px-4 text-xs font-medium whitespace-nowrap ${sync.color}`}
+                              >
                                 {sync.text}
                               </td>
                               <td className="py-3 px-4">
@@ -699,12 +724,10 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                                   aria-label={`Status for ${apt.bookingId}`}
                                   value={apt.status}
                                   onChange={(e) => {
-                                    store.updateAppointmentStatus(
-                                      apt.id,
-                                      e.target.value as AppointmentStatus
-                                    );
+                                    const nextStatus = e.target.value as AppointmentStatus;
+                                    store.updateAppointmentStatus(apt.id, nextStatus);
                                     showToast(
-                                      `${apt.bookingId} updated to ${statusLabel(e.target.value as AppointmentStatus)}.`
+                                      `${apt.bookingId} updated to ${nextStatus} & synced.`
                                     );
                                   }}
                                   className={`min-h-[38px] px-2.5 rounded-lg bg-[#080C10] border border-white/15 text-sm font-medium ${statusTextColor(
@@ -713,13 +736,24 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                                 >
                                   {STATUS_OPTIONS.map((opt) => (
                                     <option key={opt} value={opt} className="text-white">
-                                      {statusLabel(opt)}
+                                      {opt}
                                     </option>
                                   ))}
                                 </select>
                               </td>
                               <td className="py-3 px-4 text-right whitespace-nowrap">
                                 <div className="inline-flex items-center gap-1.5">
+                                  {apt.status === 'Pending Payment' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onNavigate(`/pay/${apt.bookingId}`)}
+                                      title="Open JazzCash payment link"
+                                      className="inline-flex items-center justify-center gap-1 h-9 px-2.5 rounded-lg bg-[#D4AF37] text-[#110E05] text-xs font-semibold cursor-pointer"
+                                    >
+                                      <CreditCard className="w-3.5 h-3.5" />
+                                      <span>Pay</span>
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     disabled={syncingId === apt.id}
@@ -749,6 +783,165 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                             </tr>
                           );
                         })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
+        {/* Tab: Payments */}
+        {tab === 'payments' && (
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-300">
+              <span>
+                Advance collected:{' '}
+                <strong className="font-mono-tabular text-teal-300">
+                  {formatPkr(stats.paidAdvanceTotalPkr)}
+                </strong>
+              </span>
+              <span>
+                Pending advances:{' '}
+                <strong className="font-mono-tabular text-amber-300">
+                  {formatPkr(stats.pendingPaymentsTotalPkr)}
+                </strong>
+              </span>
+            </div>
+
+            {filteredPayments.length === 0 ? (
+              <div className="rounded-2xl border border-white/[0.08] bg-[#0E141B] p-10 text-center text-slate-400">
+                No payment records match your search.
+              </div>
+            ) : (
+              <>
+                <div className="md:hidden space-y-3">
+                  {filteredPayments.map((pay) => (
+                    <article
+                      key={pay.id}
+                      className="rounded-2xl border border-white/[0.08] bg-[#0E141B] p-4 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-mono-tabular text-xs text-[#D4AF37]">
+                            {pay.bookingId} · {pay.txnId}
+                          </div>
+                          <h3 className="text-base font-semibold text-white">
+                            {pay.customerName}
+                          </h3>
+                          <p className="text-xs text-slate-400">{pay.serviceName}</p>
+                        </div>
+                        <span
+                          className={`text-xs font-semibold ${
+                            pay.status === 'Paid'
+                              ? 'text-emerald-300'
+                              : pay.status === 'Pending'
+                                ? 'text-amber-300'
+                                : 'text-rose-300'
+                          }`}
+                        >
+                          {pay.status}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-white/[0.06]">
+                        <div>
+                          <span className="text-slate-400 block">Paid</span>
+                          <span className="font-mono-tabular text-white font-semibold">
+                            {formatPkr(pay.amountPaidPkr)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Pending</span>
+                          <span className="font-mono-tabular text-amber-300 font-semibold">
+                            {formatPkr(pay.pendingAmountPkr)}
+                          </span>
+                        </div>
+                        <div className="col-span-2">
+                          <span className="text-slate-400">Method: </span>
+                          <span className="text-slate-200">{pay.method}</span>
+                        </div>
+                      </div>
+
+                      {pay.status === 'Pending' && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigate(`/pay/${pay.bookingId}`)}
+                          className="min-h-[44px] w-full rounded-xl bg-[#D4AF37] text-[#110E05] text-sm font-semibold cursor-pointer"
+                        >
+                          Open Payment Link
+                        </button>
+                      )}
+                    </article>
+                  ))}
+                </div>
+
+                <div className="hidden md:block rounded-2xl border border-white/[0.08] bg-[#0E141B] overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-white/[0.08] text-xs font-medium text-slate-400">
+                          <th className="py-3.5 px-4">Booking</th>
+                          <th className="py-3.5 px-4">Customer</th>
+                          <th className="py-3.5 px-4 text-right">Amount Paid</th>
+                          <th className="py-3.5 px-4 text-right">Pending Amount</th>
+                          <th className="py-3.5 px-4">Method</th>
+                          <th className="py-3.5 px-4">Txn ID</th>
+                          <th className="py-3.5 px-4">Status</th>
+                          <th className="py-3.5 px-4 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/[0.06] text-sm">
+                        {filteredPayments.map((pay) => (
+                          <tr key={pay.id} className="hover:bg-white/[0.02]">
+                            <td className="py-3 px-4 font-mono-tabular text-[#D4AF37] whitespace-nowrap">
+                              {pay.bookingId}
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="font-medium text-white">
+                                {pay.customerName}
+                              </div>
+                              <div className="font-mono-tabular text-xs text-slate-400">
+                                {pay.phone}
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono-tabular text-emerald-300 whitespace-nowrap">
+                              {formatPkr(pay.amountPaidPkr)}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono-tabular text-amber-300 whitespace-nowrap">
+                              {formatPkr(pay.pendingAmountPkr)}
+                            </td>
+                            <td className="py-3 px-4 text-slate-200">{pay.method}</td>
+                            <td className="py-3 px-4 font-mono-tabular text-slate-300 whitespace-nowrap">
+                              {pay.txnId}
+                            </td>
+                            <td
+                              className={`py-3 px-4 text-xs font-semibold whitespace-nowrap ${
+                                pay.status === 'Paid'
+                                  ? 'text-emerald-300'
+                                  : pay.status === 'Pending'
+                                    ? 'text-amber-300'
+                                    : 'text-rose-300'
+                              }`}
+                            >
+                              {pay.status}
+                            </td>
+                            <td className="py-3 px-4 text-right whitespace-nowrap">
+                              {pay.status === 'Pending' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onNavigate(`/pay/${pay.bookingId}`)}
+                                  className="min-h-[36px] px-3 rounded-lg bg-[#D4AF37] text-[#110E05] text-xs font-semibold cursor-pointer"
+                                >
+                                  Pay Link
+                                </button>
+                              ) : (
+                                <span className="text-xs text-slate-500">Completed</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
                       </tbody>
                     </table>
                   </div>
@@ -829,9 +1022,13 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                             className={
                               log.outcome === 'Booked'
                                 ? 'text-teal-300 font-medium'
-                                : log.outcome === 'Inquiry'
-                                  ? 'text-[#D4AF37] font-medium'
-                                  : 'text-slate-300 font-medium'
+                                : log.outcome === 'Pending Payment'
+                                  ? 'text-amber-300 font-medium'
+                                  : log.outcome === 'Cancelled'
+                                    ? 'text-rose-300 font-medium'
+                                    : log.outcome === 'Inquiry'
+                                      ? 'text-[#D4AF37] font-medium'
+                                      : 'text-slate-300 font-medium'
                             }
                           >
                             {log.outcome}
@@ -861,6 +1058,11 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                           {log.serviceRequested || 'General call'} ·{' '}
                           {new Date(log.createdAt).toLocaleString()}
                         </p>
+                        {log.reminderNote && (
+                          <p className="text-xs text-amber-200 mt-1.5">
+                            Reminder: {log.reminderNote}
+                          </p>
+                        )}
                       </div>
 
                       <div className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-300 shrink-0">
@@ -890,7 +1092,7 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                                 }`}
                               >
                                 {m.sender === 'ai'
-                                  ? 'AI:'
+                                  ? 'Noor:'
                                   : m.sender === 'customer'
                                     ? 'Caller:'
                                     : 'Note:'}
@@ -1037,7 +1239,6 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                   </label>
                 </div>
 
-                {/* Slot Manager */}
                 <div>
                   <span className="block text-sm text-slate-300 mb-2">
                     Available Time Slots
@@ -1174,10 +1375,10 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                   Google Sheets Connection
                 </h2>
                 <p className="text-sm text-slate-400">
-                  Paste your Apps Script Web App URL below (or set{' '}
+                  Connected via{' '}
                   <code className="font-mono-tabular text-teal-300">SHEETS_WEBAPP_URL</code>{' '}
-                  inside <code className="font-mono-tabular text-slate-300">src/config.ts</code>
-                  ). Every completed demo call POSTs booking JSON to this address.
+                  in <code className="font-mono-tabular text-slate-300">src/config.ts</code>.
+                  You can override either URL here anytime.
                 </p>
 
                 <label className="block">
@@ -1217,7 +1418,7 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
               <div className="rounded-2xl border border-white/[0.08] bg-[#0E141B] p-6">
                 <div className="flex items-center justify-between gap-3 mb-3">
                   <h3 className="font-display text-lg font-semibold text-white">
-                    Apps Script Code Snippet
+                    Apps Script Reference Snippet
                   </h3>
                   <button
                     type="button"
@@ -1276,8 +1477,8 @@ export function AdminPage({ store, onNavigate }: AdminPageProps) {
                   Reset Demo Data
                 </h2>
                 <p className="text-sm text-slate-400 mb-4">
-                  Restores the original 8 sample appointments, 6 customers, and default
-                  services in local storage.
+                  Restores the original 8 sample appointments, 6 customers, sample
+                  payments, and default services in local storage.
                 </p>
                 {confirmReset ? (
                   <div className="flex flex-wrap gap-2">
